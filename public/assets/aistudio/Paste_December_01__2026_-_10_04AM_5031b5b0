@@ -1,0 +1,1402 @@
+/** ARSIP-MAPRO (Arsip Management Proyek) — Backend Google Apps Script
+ *  SETUP: jalankan setup() sekali, lalu Deploy > Web app (Execute as: Me, Access: Anyone).
+ *  Login admin awal: admin / Admin#12345 (segera ganti di menu Akun admin). Ubah ADMIN_WA di Script Properties.
+ *  Opsional: tambahkan Script Property ADMIN_EMAIL agar admin dapat email saat rekanan mengajukan unggah ulang.
+ *  Folder arsip per rekanan dinamai: "Nama CV - Nomor Kontrak". Folder lama bernama email: jalankan renameFolderLama() sekali.
+ *  Tab otomatis (dibuat saat pertama dipakai): Catatan, Ringkasan, IzinUnggah, BeritaAcara, SubSyarat, Ceklist.
+ *  SEMUA KODE ADA DI BERKAS INI (termasuk fitur sub-ceklist). Hapus berkas .gs lain yang berisi fungsi yang sama.
+ */
+const APP = 'ARSIP-MAPRO';
+const SH = { R: 'Rekanan', S: 'Syarat', D: 'Dokumen', A: 'Admin' };
+const HEAD = {
+  Rekanan: ['email', 'nama', 'noKontrak', 'wa', 'token', 'aktif', 'tgl', 'noSpmk', 'mulai', 'akhir', 'berlaku', 'status', 'perpanjang'],
+  Admin: ['username', 'salt', 'hash'],
+  Syarat: ['id', 'tahap', 'nama', 'wajib'],
+  Dokumen: ['id', 'email', 'syaratId', 'fileId', 'fileName', 'url', 'status', 'catatan', 'tgl']
+};
+const P = PropertiesService.getScriptProperties();
+
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create(APP);
+  P.setProperty('SS_ID', ss.getId());
+  Object.keys(HEAD).forEach(n => {
+    let s = ss.getSheetByName(n) || ss.insertSheet(n);
+    if (!s.getLastRow()) s.appendRow(HEAD[n]);
+  });
+  migrate();
+  if (db(SH.A).getLastRow() < 2) addAdminRow('admin', 'Admin#12345'); // login awal, segera ganti di menu Akun admin
+  if (!P.getProperty('ADMIN_WA')) P.setProperty('ADMIN_WA', '6281234567890');
+  if (!P.getProperty('FOLDER_ID')) P.setProperty('FOLDER_ID', DriveApp.createFolder(APP + ' - Arsip').getId());
+  const s = db(SH.S);
+  if (s.getLastRow() < 2) [['Kontrak', 'Surat Perjanjian Kontrak'], ['Kontrak', 'SPMK'], ['Pelaksanaan', 'Laporan Progres'],
+    ['Pelaksanaan', 'Laporan Akhir'], ['Serah Terima', 'Berita Acara Serah Terima (BAST)']]
+    .forEach(r => s.appendRow([Utilities.getUuid().slice(0, 8), r[0], r[1], true]));
+}
+
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index').setTitle(APP + ' · Arsip Management Proyek')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/* ---------- util ---------- */
+const ss_ = () => SpreadsheetApp.openById(P.getProperty('SS_ID'));
+const db = n => ss_().getSheetByName(n);
+/* Migrasi otomatis: sheet Rekanan versi lama (tanpa kolom status/masa berlaku) diperbarui strukturnya. */
+function migrate() {
+  const s = db(SH.R), W = HEAD.Rekanan.length;
+  s.getRange(1, 1, 1, W).setValues([HEAD.Rekanan]);
+  s.getRange('E:E').setNumberFormat('@'); s.getRange('I:K').setNumberFormat('@');
+  const n = s.getLastRow() - 1;
+  if (n < 1) return;
+  s.getRange(2, 1, n, W).getValues().forEach((r, i) => {
+    if (r[11]) return;
+    const on = r[5] === true || r[5] === 'TRUE';
+    s.getRange(i + 2, 12).setValue(on ? 'Aktif' : 'Diajukan');
+    if (on && !r[10]) s.getRange(i + 2, 11).setValue(addDays(today(), 30));
+  });
+}
+function rows(n) {
+  let v = db(n).getDataRange().getValues();
+  if (n === SH.R && v[0].indexOf('status') < 0) { migrate(); v = db(n).getDataRange().getValues(); }
+  const h = v.shift();
+  return v.map((r, i) => { const o = { _row: i + 2 }; h.forEach((k, j) => o[k] = r[j] instanceof Date ? r[j].toISOString() : r[j]); return o; });
+}
+const em = e => String(e || '').trim().toLowerCase();
+function sess(t) {
+  const c = CacheService.getScriptCache().get('s_' + t);
+  if (!c) throw new Error('Sesi berakhir, silakan login kembali.');
+  return JSON.parse(c);
+}
+function mkSess(o) {
+  const t = Utilities.getUuid();
+  CacheService.getScriptCache().put('s_' + t, JSON.stringify(o), 21600);
+  return t;
+}
+function admin(t) { const s = sess(t); if (s.role !== 'admin') throw new Error('Akses ditolak.'); return s; }
+function mail(to, subject, body) {
+  MailApp.sendEmail({ to, subject: '[' + APP + '] ' + subject, htmlBody:
+    '<div style="font-family:Arial;max-width:520px;border:1px solid #1e40af;border-radius:10px;overflow:hidden">' +
+    '<div style="background:#0b1e4a;color:#fff;padding:16px;font-size:18px">🛡️ ' + APP + '</div>' +
+    '<div style="padding:18px;color:#0f172a;line-height:1.6">' + body + '</div></div>' });
+}
+const isT = v => v === true || v === 'TRUE';
+const hashPw = (pw, salt) => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pw));
+function addAdminRow(u, pw) { const salt = Utilities.getUuid(); db(SH.A).appendRow([u, salt, hashPw(pw, salt)]); }
+function guard(key) {
+  const c = CacheService.getScriptCache(), n = +(c.get('f_' + key) || 0);
+  if (n >= 5) throw new Error('Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit.');
+  return { fail: () => c.put('f_' + key, String(n + 1), 900), ok: () => c.remove('f_' + key) };
+}
+/* Token bersifat tetap: dibuat sekali, berlaku selama akun diaktifkan admin. */
+function newToken(r) {
+  let tok = String(r.token || '');
+  if (!tok) { tok = String(Math.floor(100000 + Math.random() * 900000)); db(SH.R).getRange(r._row, 5).setValue(tok); }
+  mail(r.email, 'Token Akses Arsip Anda', 'Halo <b>' + r.nama + '</b>,<br>Token akses Anda:<h1 style="letter-spacing:6px;color:#1d4ed8">' + tok +
+    '</h1>Token berlaku sampai <b>' + (r.berlaku || '-') + '</b> (sesuai masa kontrak) dan dapat diperpanjang 14 hari atas persetujuan admin. Jangan bagikan token ini.');
+}
+
+/* ---------- folder arsip per rekanan: "Nama CV - Nomor Kontrak" ---------- */
+function folderName_(r) {
+  const clean = x => String(x || '').replace(/[\\\/:*?"<>|#%]/g, ' ').replace(/\s+/g, ' ').trim();
+  const a = clean(r.nama), b = clean(r.noKontrak);
+  return (a && b ? a + ' - ' + b : a || b).slice(0, 120) || r.email;
+}
+function folderRekanan_(r) {
+  const root = DriveApp.getFolderById(P.getProperty('FOLDER_ID'));
+  const nm = folderName_(r);
+  let it = root.getFoldersByName(nm);
+  if (it.hasNext()) return it.next();
+  it = root.getFoldersByName(r.email); // folder lama yang masih bernama email
+  if (it.hasNext()) { const f = it.next(); f.setName(nm); f.setDescription(r.email); return f; }
+  const baru = root.createFolder(nm);
+  baru.setDescription(r.email);
+  return baru;
+}
+/* Jalankan sekali dari editor Apps Script untuk mengganti nama semua folder lama (bernama email). */
+function renameFolderLama() {
+  const root = DriveApp.getFolderById(P.getProperty('FOLDER_ID'));
+  let n = 0;
+  rows(SH.R).forEach(r => {
+    const it = root.getFoldersByName(r.email);
+    if (it.hasNext()) { const f = it.next(); f.setName(folderName_(r)); f.setDescription(r.email); n++; }
+  });
+  Logger.log(n + ' folder diganti namanya.');
+}
+
+/* ---------- auth ---------- */
+const tz = () => Session.getScriptTimeZone();
+const today = () => Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd');
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return Utilities.formatDate(d, tz(), 'yyyy-MM-dd'); };
+const isD = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s));
+function getR(email) { const r = rows(SH.R).find(x => em(x.email) === em(email)); if (!r) throw new Error('Rekanan tidak ditemukan.'); return r; }
+function setStat(r, st, berlaku, perp) {
+  const s = db(SH.R);
+  s.getRange(r._row, 6).setValue(st === 'Aktif'); s.getRange(r._row, 12).setValue(st);
+  if (berlaku !== undefined) s.getRange(r._row, 11).setValue(berlaku);
+  if (perp !== undefined) s.getRange(r._row, 13).setValue(perp);
+}
+/* Pendaftaran = pengajuan ke admin. Token baru dikirim setelah admin menyetujui. */
+function registerRekanan(d) {
+  const e = em(d.email);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Format email tidak valid.');
+  if (!d.nama || !d.noKontrak || !d.noSpmk) throw new Error('Nama perusahaan, nomor kontrak, dan nomor SPMK wajib diisi.');
+  if (!isD(d.mulai) || !isD(d.akhir) || d.akhir < d.mulai) throw new Error('Tanggal mulai dan berakhir kontrak tidak valid.');
+  const r = rows(SH.R).find(x => em(x.email) === e);
+  if (r && r.status !== 'Ditolak') throw new Error('Email sudah terdaftar. Status: ' + r.status + '.');
+  if (r) db(SH.R).deleteRow(r._row);
+  db(SH.R).appendRow([e, d.nama, d.noKontrak, String(d.wa || '').replace(/\D/g, ''), '', false, new Date(), d.noSpmk, d.mulai, d.akhir, '', 'Diajukan', '']);
+  mail(e, 'Pengajuan Diterima', 'Pengajuan pendaftaran <b>' + d.nama + '</b> (kontrak ' + d.noKontrak + ') telah diterima dan menunggu persetujuan admin. Token akan dikirim ke email ini setelah disetujui.');
+  return 'Pengajuan terkirim ke admin. Token dikirim ke email setelah disetujui.';
+}
+function resendToken(email) {
+  const r = rows(SH.R).find(x => em(x.email) === em(email));
+  if (!r) throw new Error('Email belum terdaftar.');
+  if (r.status !== 'Aktif') throw new Error('Akun belum disetujui/aktif. Status: ' + r.status + '.');
+  newToken(r);
+  return 'Token telah dikirim ke email terdaftar.';
+}
+function chk(email, token, g) {
+  const r = rows(SH.R).find(x => em(x.email) === em(email));
+  if (r && r.status === 'Diajukan') throw new Error('Pengajuan Anda belum disetujui admin.');
+  if (!r || !r.token || String(r.token) !== String(token).trim()) { g.fail(); throw new Error('Email atau token salah.'); }
+  g.ok(); return r;
+}
+function loginRekanan(email, token) {
+  const r = chk(email, token, guard('r_' + em(email)));
+  if (r.status !== 'Aktif') throw new Error('Akun ' + String(r.status).toLowerCase() + '. Hubungi admin.');
+  if (today() > r.berlaku) throw new Error('Masa berlaku token berakhir pada ' + r.berlaku + '. Gunakan "Ajukan perpanjangan 14 hari".');
+  return { token: mkSess({ role: 'rekanan', email: r.email }), role: 'rekanan', nama: r.nama, adminWa: P.getProperty('ADMIN_WA'), berlaku: r.berlaku };
+}
+function requestPerpanjang(email, token) {
+  const r = chk(email, token, guard('r_' + em(email)));
+  if (r.status !== 'Aktif') throw new Error('Akun tidak aktif.');
+  if (r.perpanjang === 'Diminta') throw new Error('Permintaan sebelumnya masih menunggu persetujuan admin.');
+  db(SH.R).getRange(r._row, 13).setValue('Diminta');
+  return 'Permintaan perpanjangan 14 hari dikirim ke admin.';
+}
+function loginAdmin(user, pw) {
+  const u = em(user), g = guard('a_' + u);
+  const a = rows(SH.A).find(x => em(x.username) === u);
+  if (!a || a.hash !== hashPw(pw, a.salt)) { g.fail(); Utilities.sleep(700); throw new Error('Username atau kata sandi salah.'); }
+  g.ok();
+  return { token: mkSess({ role: 'admin', user: a.username }), role: 'admin', nama: a.username };
+}
+function approveRekanan(t, email, berlaku) {
+  admin(t);
+  const r = getR(email);
+  if (!isD(berlaku) || berlaku < today()) throw new Error('Masa berlaku harus hari ini atau setelahnya.');
+  const baru = r.status === 'Diajukan' || !r.token;
+  setStat(r, 'Aktif', berlaku, '');
+  if (baru) newToken(getR(email));
+  else mail(r.email, 'Masa Berlaku Diperbarui', 'Akun Anda aktif sampai <b>' + berlaku + '</b>.');
+  return baru ? 'Disetujui. Token dikirim ke email rekanan.' : 'Masa berlaku diperbarui.';
+}
+function rejectRekanan(t, email, alasan) {
+  admin(t); const r = getR(email);
+  setStat(r, 'Ditolak');
+  mail(r.email, 'Pengajuan Ditolak', 'Pengajuan Anda ditolak. Alasan: ' + (alasan || '-') + '<br>Silakan ajukan ulang dengan data yang benar.');
+  return 'Pengajuan ditolak.';
+}
+function nonaktifkanRekanan(t, email) {
+  admin(t); const r = getR(email);
+  setStat(r, 'Nonaktif');
+  mail(r.email, 'Akun Dinonaktifkan', 'Akses akun Anda telah <b style="color:#dc2626">dinonaktifkan</b> oleh admin.');
+  return 'Akun dinonaktifkan.';
+}
+/* Perpanjangan: +14 hari dari masa berlaku (atau dari hari ini bila sudah lewat), atas persetujuan admin. */
+function approvePerpanjang(t, email, ok) {
+  admin(t); const r = getR(email);
+  if (r.perpanjang !== 'Diminta') throw new Error('Tidak ada permintaan perpanjangan.');
+  if (!ok) { setStat(r, r.status, undefined, 'Ditolak'); mail(r.email, 'Perpanjangan Ditolak', 'Permintaan perpanjangan 14 hari tidak disetujui admin.'); return 'Perpanjangan ditolak.'; }
+  const nb = addDays(r.berlaku > today() ? r.berlaku : today(), 14);
+  setStat(r, 'Aktif', nb, 'Disetujui');
+  mail(r.email, 'Perpanjangan Disetujui', 'Masa berlaku token diperpanjang 14 hari hingga <b>' + nb + '</b>.');
+  return 'Diperpanjang hingga ' + nb + '.';
+}
+function logout(t) { CacheService.getScriptCache().remove('s_' + t); return 'ok'; }
+function addAdmin(t, u, pw) {
+  admin(t);
+  u = String(u || '').trim();
+  if (u.length < 4 || String(pw || '').length < 8) throw new Error('Username min. 4 karakter dan kata sandi min. 8 karakter.');
+  if (rows(SH.A).some(x => em(x.username) === em(u))) throw new Error('Username sudah dipakai.');
+  addAdminRow(u, pw);
+  return 'Admin baru ditambahkan.';
+}
+function deleteAdmin(t, u) {
+  const me = admin(t).user, all = rows(SH.A);
+  if (em(u) === em(me)) throw new Error('Tidak dapat menghapus akun yang sedang dipakai.');
+  const a = all.find(x => em(x.username) === em(u));
+  if (!a || all.length < 2) throw new Error('Admin tidak dapat dihapus.');
+  db(SH.A).deleteRow(a._row);
+  return 'Admin dihapus.';
+}
+function changeMyCredentials(t, oldPw, newUser, newPw) {
+  const me = admin(t).user, a = rows(SH.A).find(x => em(x.username) === em(me));
+  if (!a || a.hash !== hashPw(oldPw, a.salt)) throw new Error('Kata sandi lama salah.');
+  newUser = String(newUser || '').trim();
+  if (newUser && newUser.length < 4) throw new Error('Username min. 4 karakter.');
+  if (newUser && em(newUser) !== em(me) && rows(SH.A).some(x => em(x.username) === em(newUser))) throw new Error('Username sudah dipakai.');
+  if (newPw && String(newPw).length < 8) throw new Error('Kata sandi baru min. 8 karakter.');
+  const salt = Utilities.getUuid();
+  db(SH.A).getRange(a._row, 1, 1, 3).setValues([[newUser || a.username, newPw ? salt : a.salt, newPw ? hashPw(newPw, salt) : a.hash]]);
+  CacheService.getScriptCache().remove('s_' + t);
+  return 'Akun diperbarui. Silakan masuk kembali.';
+}
+
+/* ---------- data ---------- */
+function getMyData(t) {
+  const s = sess(t), email = s.email;
+  const syarat = rows(SH.S), docs = rows(SH.D).filter(d => em(d.email) === em(email));
+  return { syarat, docs, adminWa: P.getProperty('ADMIN_WA') };
+}
+
+/* Unggah dokumen. Dokumen yang sudah TERVERIFIKASI terkunci: hanya bisa diganti bila admin memberi izin,
+   dan setiap unggah ulang berizin otomatis menghasilkan Berita Acara (berkas lama diarsipkan, bukan dihapus). */
+function uploadDoc(t, syaratId, name, mime, b64) {
+  const s = sess(t);
+  if (s.role !== 'rekanan') throw new Error('Hanya rekanan yang dapat mengunggah.');
+  if (b64.length > 14e6) throw new Error('Ukuran file maksimal 10 MB.');
+  if (!/pdf|image|word|officedocument/.test(mime)) throw new Error('Format harus PDF, gambar, atau Word.');
+  const r = getR(s.email);
+  if (!needS_(ckMap_(s.email), syaratId)) throw new Error('Dokumen ini tidak perlu diunggah untuk kontrak Anda.');
+  const old = rows(SH.D).find(d => em(d.email) === em(s.email) && d.syaratId === syaratId);
+  const unggahUlang = !!old && old.status === 'Terverifikasi';
+  cekIzinUnggah_(s.email, syaratId, old ? old.status : '');           // penjaga di server
+  const fol = folderRekanan_(r);
+  const f = fol.createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, name));
+  if (old) {
+    if (!unggahUlang) { try { DriveApp.getFileById(old.fileId).setTrashed(true); } catch (x) {} }   // berkas terverifikasi tidak dihapus
+    db(SH.D).deleteRow(old._row);
+  }
+  db(SH.D).appendRow([Utilities.getUuid().slice(0, 8), s.email, syaratId, f.getId(), name, f.getUrl(), 'Menunggu Verifikasi', '', new Date()]);
+  if (unggahUlang) {
+    const sy = rows(SH.S).find(x => x.id === syaratId) || { nama: '-' };
+    try {
+      selesaiUnggahUlang_({ email: s.email, nama: r.nama, noKontrak: r.noKontrak, syaratId: syaratId, dokumen: sy.nama,
+        lamaId: old.fileId, lamaNama: old.fileName, baruId: f.getId(), baruNama: name });
+      return 'Dokumen berhasil diunggah. Berita acara unggah ulang telah dibuat.';
+    } catch (x) {
+      return 'Dokumen berhasil diunggah, tetapi berita acara gagal dibuat: ' + x.message + ' Hubungi admin.';
+    }
+  }
+  hapusIzin_(s.email, syaratId);   // buang izin basi bila ada
+  return 'Dokumen berhasil diunggah.';
+}
+function adminOverview(t) {
+  const me = admin(t).user;
+  const syarat = rows(SH.S), wajib = syarat.filter(x => x.wajib === true || x.wajib === 'TRUE'), docs = rows(SH.D), CKA = ckAll_();
+  return {
+    syarat, me, admins: rows(SH.A).map(a => a.username),
+    rekanan: rows(SH.R).map(r => {
+      const dd = docs.filter(d => em(d.email) === em(r.email));
+      const wj = wajib.filter(w => needS_(CKA[em(r.email)] || {}, w.id));
+      const ok = wj.filter(w => dd.some(d => d.syaratId === w.id && d.status === 'Terverifikasi')).length;
+      return { email: r.email, nama: r.nama, aktif: isT(r.aktif), status: r.status, noSpmk: r.noSpmk, mulai: r.mulai, akhir: r.akhir, berlaku: r.berlaku, perpanjang: r.perpanjang, noKontrak: r.noKontrak, wa: r.wa, total: wj.length, ok, docs: dd };
+    })
+  };
+}
+/* Tambah syarat baru, atau ubah syarat bila o.id dikirim (edit), atau hapus bila o.hapus. */
+function saveSyarat(t, o) {
+  admin(t);
+  if (o.hapus) { const r = rows(SH.S).find(x => x.id === o.id); if (r) db(SH.S).deleteRow(r._row); return 'Syarat dihapus.'; }
+  const nama = String(o.nama || '').trim();
+  if (!nama) throw new Error('Nama dokumen wajib diisi.');
+  const tahap = String(o.tahap || 'Umum').trim() || 'Umum';
+  if (o.id) {
+    const r = rows(SH.S).find(x => x.id === o.id);
+    if (!r) throw new Error('Syarat tidak ditemukan.');
+    db(SH.S).getRange(r._row, 2, 1, 3).setValues([[tahap, nama, !!o.wajib]]);
+    return 'Syarat diperbarui.';
+  }
+  db(SH.S).appendRow([Utilities.getUuid().slice(0, 8), tahap, nama, !!o.wajib]);
+  return 'Syarat ditambahkan.';
+}
+function verifyDoc(t, docId, status, catatan) {
+  admin(t);
+  const d = rows(SH.D).find(x => x.id === docId);
+  if (!d) throw new Error('Dokumen tidak ditemukan.');
+  db(SH.D).getRange(d._row, 7, 1, 2).setValues([[status, catatan || '']]);
+  if (status !== 'Terverifikasi') hapusIzin_(d.email, d.syaratId);   // tidak lagi terkunci, izin tidak diperlukan
+  const sy = rows(SH.S).find(x => x.id === d.syaratId) || { nama: '-' };
+  if (status !== 'Terverifikasi')
+    mail(d.email, 'Dokumen Perlu Tindak Lanjut', 'Dokumen <b>' + sy.nama + '</b> berstatus <b style="color:#dc2626">' + status + '</b>.<br>Catatan admin: ' + (catatan || '-') + '<br>Silakan unggah ulang melalui aplikasi.');
+  else mail(d.email, 'Dokumen Terverifikasi', 'Dokumen <b>' + sy.nama + '</b> telah <b style="color:#16a34a">terverifikasi</b>. Terima kasih.');
+  return 'Status diperbarui & notifikasi email dikirim.';
+}
+function remindMissing(t, email) {
+  admin(t);
+  const r = rows(SH.R).find(x => em(x.email) === em(email));
+  const have = rows(SH.D).filter(d => em(d.email) === em(email)).map(d => d.syaratId);
+  const mp = ckMap_(email);
+  const miss = rows(SH.S).filter(s => (s.wajib === true || s.wajib === 'TRUE') && have.indexOf(s.id) < 0 && needS_(mp, s.id)).map(s => s.nama);
+  if (!miss.length) return 'Semua dokumen wajib sudah diunggah.';
+  mail(email, 'Dokumen Belum Lengkap', 'Halo <b>' + r.nama + '</b>, dokumen berikut belum diunggah:<ul><li>' + miss.join('</li><li>') + '</li></ul>');
+  return 'Pengingat dikirim.';
+}
+
+/* =====================================================================
+   TAMBAHAN: edit & hapus
+   ===================================================================== */
+function requireAdmin_(t) { return admin(t); }
+function adminUser_(t) { return admin(t).user; }
+function rekananEmail_(t) {
+  const s = sess(t);
+  if (s.role !== 'rekanan') throw new Error('Akses ditolak.');
+  return em(s.email);
+}
+const h_ = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const now_ = () => Utilities.formatDate(new Date(), tz(), 'dd/MM/yyyy HH:mm');
+
+/* Tab pendukung (dibuat otomatis). Semua sel teks agar tanggal/rumus tidak diubah Sheets. */
+function sheet_(name, headers) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, headers.length).setNumberFormat('@').setValues([headers])
+      .setFontWeight('bold').setBackground('#0b1e4a').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function append_(sh, row) {
+  const r = sh.getLastRow() + 1, g = sh.getRange(r, 1, 1, row.length);
+  g.setNumberFormat('@'); g.setValues([row.map(x => String(x == null ? '' : x))]);
+}
+
+function cascadeEmail_(oldE, newE) {
+  [['Dokumen', 2], ['Catatan', 2], ['IzinUnggah', 1], ['BeritaAcara', 3], ['Ceklist', 1]].forEach(p => {
+    const sh = ss_().getSheetByName(p[0]);
+    if (!sh || sh.getLastRow() < 2) return;
+    const rg = sh.getRange(2, p[1], sh.getLastRow() - 1, 1), v = rg.getValues();
+    let ch = false;
+    v.forEach(x => { if (em(x[0]) === em(oldE)) { x[0] = newE; ch = true; } });
+    if (ch) rg.setValues(v);
+  });
+}
+function updateRekanan(t, emailLama, o) {
+  admin(t);
+  const r = getR(emailLama), e = em(o.email);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Format email tidak valid.');
+  if (!o.nama || !o.noKontrak || !o.noSpmk) throw new Error('Nama perusahaan, nomor kontrak, dan nomor SPMK wajib diisi.');
+  if (!isD(o.mulai) || !isD(o.akhir) || o.akhir < o.mulai) throw new Error('Tanggal mulai dan berakhir kontrak tidak valid.');
+  if (e !== em(r.email) && rows(SH.R).some(x => em(x.email) === e)) throw new Error('Email sudah dipakai rekanan lain.');
+  const oldFolder = folderName_(r), s = db(SH.R);
+  s.getRange(r._row, 1, 1, 4).setValues([[e, String(o.nama).trim(), String(o.noKontrak).trim(), String(o.wa || '').replace(/\D/g, '')]]);
+  s.getRange(r._row, 8, 1, 3).setValues([[String(o.noSpmk).trim(), o.mulai, o.akhir]]);
+  if (e !== em(r.email)) cascadeEmail_(r.email, e);
+  try {   // samakan nama folder Drive dengan data baru
+    const it = DriveApp.getFolderById(P.getProperty('FOLDER_ID')).getFoldersByName(oldFolder);
+    if (it.hasNext()) { const f = it.next(); f.setName(folderName_({ nama: o.nama, noKontrak: o.noKontrak, email: e })); f.setDescription(e); }
+  } catch (x) {}
+  return 'Data rekanan diperbarui.';
+}
+function deleteRekanan(t, email) {
+  admin(t);
+  const r = getR(email), e = em(r.email);
+  rows(SH.D).filter(d => em(d.email) === e).sort((a, b) => b._row - a._row).forEach(d => {
+    try { DriveApp.getFileById(d.fileId).setTrashed(true); } catch (x) {}
+    db(SH.D).deleteRow(d._row);
+  });
+  const ish = izinSheet_(), v = ish.getDataRange().getValues();
+  for (let i = v.length - 1; i >= 1; i--) if (em(v[i][0]) === e) ish.deleteRow(i + 1);
+  db(SH.R).deleteRow(r._row);
+  return 'Rekanan dan dokumennya dihapus. Catatan & berita acara tetap tersimpan sebagai arsip.';
+}
+function deleteDoc(t, docId) {
+  admin(t);
+  const d = rows(SH.D).find(x => x.id === docId);
+  if (!d) throw new Error('Dokumen tidak ditemukan.');
+  try { DriveApp.getFileById(d.fileId).setTrashed(true); } catch (x) {}
+  db(SH.D).deleteRow(d._row);
+  hapusIzin_(d.email, d.syaratId);
+  return 'Dokumen dihapus.';
+}
+
+/* =====================================================================
+   TAMBAHAN: catatan admin & ringkasan (Google Sheet)
+   ===================================================================== */
+const SH_CATATAN = 'Catatan', SH_RINGKAS = 'Ringkasan';
+const CAT_HEAD = ['Waktu', 'Email', 'Doc ID', 'Dokumen', 'Status', 'Catatan'];
+
+function addNote(t, o) {
+  admin(t);
+  if (!o || !o.email) throw new Error('Email rekanan kosong.');
+  const r = getR(o.email);
+  append_(sheet_(SH_CATATAN, CAT_HEAD), [now_(), em(r.email), o.docId || '', o.dokumen || '', o.status || '', o.isi || '']);
+  if (o.kirimEmail) {
+    mail(r.email, o.dokumen ? 'Catatan dokumen: ' + o.dokumen : 'Catatan dari admin',
+      'Halo <b>' + h_(r.nama) + '</b>, admin memberikan pembaruan pada arsip Anda.<br><br>' +
+      (o.dokumen ? 'Dokumen: <b>' + h_(o.dokumen) + '</b><br>' : '') +
+      (o.status ? 'Status: <b>' + h_(o.status) + '</b><br>' : '') +
+      (o.isi ? 'Catatan: ' + h_(o.isi) + '<br>' : '') +
+      '<br>Silakan masuk ke aplikasi untuk melihat dan menindaklanjuti.');
+  }
+  return o.kirimEmail ? 'Catatan tersimpan dan email terkirim.' : 'Catatan tersimpan.';
+}
+function getMyNotes(t) {
+  const email = rekananEmail_(t), sh = sheet_(SH_CATATAN, CAT_HEAD);
+  return sh.getDataRange().getValues().slice(1).filter(r => em(r[1]) === email)
+    .map(r => ({ waktu: String(r[0]), dokumen: r[3], status: r[4], isi: r[5] })).reverse();
+}
+function listNotes(t) {
+  admin(t);
+  const names = {};
+  rows(SH.R).forEach(r => names[em(r.email)] = r.nama);
+  return sheet_(SH_CATATAN, CAT_HEAD).getDataRange().getValues().slice(1)
+    .map(r => ({ waktu: String(r[0]), email: r[1], nama: names[em(r[1])] || r[1], dokumen: r[3], status: r[4], isi: r[5] })).reverse();
+}
+function saveSummary(t, list) {
+  admin(t);
+  const H = ['Perusahaan', 'No. Kontrak', 'Email', 'Status', 'Token s.d.', 'Wajib', 'Terverifikasi', '%', 'Diunggah', 'Menunggu', 'Revisi', 'Belum lengkap', 'Diperbarui'];
+  const sh = sheet_(SH_RINGKAS, H);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, H.length).clearContent();
+  const tm = now_();
+  const data = (list || []).map(x => [x.nama, x.noKontrak, x.email, x.status, x.berlaku || '', x.wajib, x.verifikasi, x.persen, x.diunggah, x.menunggu, x.revisi, x.belumLengkap, tm]);
+  if (data.length) {
+    sh.getRange(2, 1, data.length, 5).setNumberFormat('@');
+    sh.getRange(2, 13, data.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, data.length, H.length).setValues(data);
+  }
+  return { msg: 'Ringkasan tersimpan di tab "Ringkasan".', url: ss_().getUrl() + '#gid=' + sh.getSheetId() };
+}
+
+/* =====================================================================
+   TAMBAHAN: izin unggah ulang dokumen terverifikasi
+   Tab "IzinUnggah": Email | SyaratId | Status | Waktu pengajuan | Alasan | Waktu disetujui | Disetujui oleh
+   ===================================================================== */
+const SH_IZIN = 'IzinUnggah';
+const IZIN_HEAD = ['Email', 'SyaratId', 'Status', 'Waktu pengajuan', 'Alasan', 'Waktu disetujui', 'Disetujui oleh'];
+const izinSheet_ = () => sheet_(SH_IZIN, IZIN_HEAD);
+function izinRow_(sh, email, syaratId) {
+  const v = sh.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (em(v[i][0]) === em(email) && String(v[i][1]) === String(syaratId)) return i + 1;
+  return 0;
+}
+function hapusIzin_(email, syaratId) {
+  const sh = izinSheet_(), r = izinRow_(sh, email, syaratId);
+  if (r) sh.deleteRow(r);
+}
+/* Penjaga di server: dokumen terverifikasi hanya boleh diganti bila izin 'Disetujui'. */
+function cekIzinUnggah_(email, syaratId, statusLama) {
+  if (statusLama !== 'Terverifikasi') return;
+  const sh = izinSheet_(), r = izinRow_(sh, email, syaratId);
+  if (!r || sh.getRange(r, 3).getValue() !== 'Disetujui')
+    throw new Error('Dokumen sudah terverifikasi dan terkunci. Ajukan izin unggah ulang ke admin.');
+}
+function requestReupload(t, syaratId, alasan) {
+  const email = rekananEmail_(t);
+  alasan = String(alasan || '').trim().slice(0, 500);
+  if (alasan.length < 5) throw new Error('Alasan unggah ulang wajib diisi.');
+  const d = rows(SH.D).find(x => em(x.email) === email && x.syaratId === syaratId);
+  if (!d) throw new Error('Dokumen belum diunggah.');
+  if (d.status !== 'Terverifikasi') throw new Error('Dokumen belum terverifikasi, Anda dapat langsung mengunggah ulang.');
+  const sh = izinSheet_(), r = izinRow_(sh, email, syaratId);
+  if (r) return sh.getRange(r, 3).getValue() === 'Disetujui' ? 'Anda sudah diizinkan mengunggah ulang.' : 'Permintaan sudah diajukan, menunggu admin.';
+  append_(sh, [email, syaratId, 'Diminta', now_(), alasan, '', '']);
+  const ae = P.getProperty('ADMIN_EMAIL');
+  if (ae) {
+    try {
+      const rk = getR(email), sy = rows(SH.S).find(x => x.id === syaratId) || { nama: '-' };
+      mail(ae, 'Permintaan Unggah Ulang', '<b>' + h_(rk.nama) + '</b> meminta izin mengunggah ulang dokumen <b>' + h_(sy.nama) +
+        '</b> yang sudah terverifikasi.<br>Alasan: ' + h_(alasan) + '<br><br>Buka aplikasi admin untuk menyetujui atau menolak.');
+    } catch (x) {}
+  }
+  return 'Permintaan terkirim ke admin.';
+}
+function getMyReuploads(t) {
+  const email = rekananEmail_(t);
+  return izinSheet_().getDataRange().getValues().slice(1).filter(r => em(r[0]) === email)
+    .map(r => ({ syaratId: String(r[1]), status: r[2] }));
+}
+function listReuploads(t) {
+  admin(t);
+  return izinSheet_().getDataRange().getValues().slice(1)
+    .map(r => ({ email: r[0], syaratId: String(r[1]), status: r[2], waktu: String(r[3] || ''), alasan: String(r[4] || '') }));
+}
+/* aksi = 'setuju' | 'tolak' | 'cabut' */
+function approveReupload(t, o) {
+  const adm = admin(t).user;
+  const rk = getR(o.email), sh = izinSheet_(), r = izinRow_(sh, rk.email, o.syaratId);
+  const sy = rows(SH.S).find(x => x.id === o.syaratId) || { nama: '-' };
+  if (o.aksi === 'setuju') {
+    const d = rows(SH.D).find(x => em(x.email) === em(rk.email) && x.syaratId === o.syaratId);
+    if (!d || d.status !== 'Terverifikasi') throw new Error('Dokumen tidak berstatus terverifikasi.');
+    if (r) {
+      sh.getRange(r, 3).setValue('Disetujui');
+      const g = sh.getRange(r, 6, 1, 2); g.setNumberFormat('@'); g.setValues([[now_(), adm]]);
+    } else append_(sh, [em(rk.email), o.syaratId, 'Disetujui', now_(), '(diizinkan langsung oleh admin)', now_(), adm]);
+    mail(rk.email, 'Unggah Ulang Disetujui', 'Admin mengizinkan Anda mengunggah ulang dokumen <b>' + h_(sy.nama) +
+      '</b>. Silakan masuk ke aplikasi dan unggah berkas pengganti. Berita acara dibuat otomatis setelah unggah.');
+    return 'Unggah ulang disetujui.';
+  }
+  if (r) sh.deleteRow(r);
+  if (o.aksi === 'tolak')
+    mail(rk.email, 'Unggah Ulang Ditolak', 'Permintaan unggah ulang dokumen <b>' + h_(sy.nama) + '</b> tidak disetujui admin. Hubungi admin bila ada pertanyaan.');
+  return o.aksi === 'tolak' ? 'Permintaan ditolak.' : 'Izin dicabut.';
+}
+
+/* =====================================================================
+   TAMBAHAN: Berita Acara Unggah Ulang
+   Tab "BeritaAcara" + PDF di folder Drive "ARSIP-MAPRO Berita Acara"
+   ===================================================================== */
+const SH_BA = 'BeritaAcara';
+const BA_HEAD = ['No', 'Waktu unggah', 'Email', 'Perusahaan', 'No. Kontrak', 'SyaratId', 'Dokumen', 'Alasan', 'Waktu pengajuan', 'Waktu disetujui',
+  'Disetujui oleh', 'Berkas lama', 'ID lama', 'SHA-256 lama', 'Berkas baru', 'ID baru', 'SHA-256 baru', 'PDF Drive'];
+function hash_(id) {
+  try {
+    const b = DriveApp.getFileById(id).getBlob().getBytes();
+    return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, b).map(x => ('0' + (x & 255).toString(16)).slice(-2)).join('');
+  } catch (e) { return ''; }
+}
+function baFolder_() {
+  const n = APP + ' Berita Acara', it = DriveApp.getFoldersByName(n);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(n);
+}
+/* info = {email, nama, noKontrak, syaratId, dokumen, lamaId, lamaNama, baruId, baruNama} */
+function selesaiUnggahUlang_(info) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const ish = izinSheet_(), ir = izinRow_(ish, info.email, info.syaratId);
+    const iz = ir ? ish.getRange(ir, 1, 1, 7).getValues()[0] : [];
+    const sh = sheet_(SH_BA, BA_HEAD);
+    const no = 'BA-UU/' + Utilities.formatDate(new Date(), tz(), 'yyyy/MM') + '/' + String(sh.getLastRow()).padStart(3, '0');
+    const lamaHash = hash_(info.lamaId), baruHash = hash_(info.baruId);
+    const rec = { no: no, waktu: now_(), email: info.email, nama: info.nama, noKontrak: info.noKontrak, dokumen: info.dokumen,
+      alasan: String(iz[4] || '-'), waktuAjuan: String(iz[3] || '-'), waktuSetuju: String(iz[5] || '-'), admin: String(iz[6] || '-'),
+      lamaNama: info.lamaNama, lamaHash: lamaHash, baruNama: info.baruNama, baruHash: baruHash, url: '' };
+
+    try { DriveApp.getFileById(info.lamaId).setName('[ARSIP ' + no.replace(/\//g, '-') + '] ' + info.lamaNama); } catch (e) {}   // arsipkan, JANGAN hapus
+
+    try {
+      const tb = [['Perusahaan', rec.nama], ['Nomor kontrak', rec.noKontrak], ['Email rekanan', rec.email], ['Dokumen', rec.dokumen],
+        ['Alasan unggah ulang', rec.alasan], ['Waktu pengajuan', rec.waktuAjuan], ['Waktu persetujuan', rec.waktuSetuju], ['Disetujui oleh', rec.admin],
+        ['Berkas lama', rec.lamaNama], ['SHA-256 lama', rec.lamaHash], ['Berkas baru', rec.baruNama], ['SHA-256 baru', rec.baruHash], ['Waktu unggah', rec.waktu]];
+      const html = '<html><body style="font-family:serif;font-size:12px"><h2 style="text-align:center;text-decoration:underline">BERITA ACARA UNGGAH ULANG DOKUMEN</h2>' +
+        '<p style="text-align:center">Nomor: <b>' + h_(no) + '</b></p>' +
+        '<p>Berdasarkan catatan sistem ' + APP + ', pada <b>' + h_(rec.waktu) + '</b> telah dilakukan unggah ulang atas dokumen yang sebelumnya terverifikasi, atas permintaan rekanan dan persetujuan admin:</p>' +
+        '<table border="1" cellpadding="5" style="border-collapse:collapse;width:100%">' +
+        tb.map(r => '<tr><td width="32%"><b>' + h_(r[0]) + '</b></td><td style="word-break:break-all">' + h_(r[1] || '-') + '</td></tr>').join('') + '</table>' +
+        '<p>Berkas lama disimpan sebagai arsip pembanding. Dokumen baru berstatus Menunggu Verifikasi.</p>' +
+        '<p style="font-size:10px">Dicatat otomatis oleh sistem; log tersimpan pada Google Sheet tab BeritaAcara.</p></body></html>';
+      const pdf = baFolder_().createFile(Utilities.newBlob(html, 'text/html', 'ba').getAs('application/pdf').setName(no.replace(/\//g, '-') + '.pdf'));
+      rec.url = pdf.getUrl();
+    } catch (e) {}
+
+    append_(sh, [no, rec.waktu, em(rec.email), rec.nama, rec.noKontrak, info.syaratId, rec.dokumen, rec.alasan, rec.waktuAjuan, rec.waktuSetuju, rec.admin,
+      rec.lamaNama, info.lamaId, lamaHash, rec.baruNama, info.baruId, baruHash, rec.url]);
+    if (ir) ish.deleteRow(ir);   // izin hanya berlaku sekali
+
+    try {
+      mail(rec.email, 'Berita Acara Unggah Ulang ' + no, 'Unggah ulang dokumen <b>' + h_(rec.dokumen) + '</b> telah dicatat.<br>Nomor BA: <b>' + h_(no) +
+        '</b><br>Waktu: ' + h_(rec.waktu) + '<br>Disetujui oleh: ' + h_(rec.admin) +
+        '<br><br>Berita acara dapat dilihat dan dicetak di aplikasi. Dokumen menunggu verifikasi ulang admin.');
+    } catch (e) {}
+    return rec;
+  } finally { lock.releaseLock(); }
+}
+function baRow_(r) {
+  return { no: r[0], waktu: String(r[1]), email: r[2], nama: r[3], noKontrak: r[4], dokumen: r[6], alasan: r[7], waktuAjuan: String(r[8]),
+    waktuSetuju: String(r[9]), admin: r[10], lamaNama: r[11], lamaHash: r[13], baruNama: r[14], baruHash: r[16], url: r[17] };
+}
+function listBA(t) {
+  admin(t);
+  return sheet_(SH_BA, BA_HEAD).getDataRange().getValues().slice(1).map(baRow_).reverse();
+}
+function getMyBA(t) {
+  const email = rekananEmail_(t);
+  return sheet_(SH_BA, BA_HEAD).getDataRange().getValues().slice(1).filter(r => em(r[2]) === email)
+    .map(baRow_).map(b => { b.url = ''; return b; }).reverse();
+}
+
+/* =====================================================================
+   TAMBAHAN: Sub-ceklist keterangan dokumen + penanda "perlu / tidak perlu"
+   Tab otomatis: SubSyarat (daftar keterangan), Ceklist (penanda per rekanan).
+   ===================================================================== */
+const SH_SUB = 'SubSyarat', SUB_HEAD = ['id', 'syaratId', 'nama', 'urut'];
+const SH_CK = 'Ceklist', CK_HEAD = ['Email', 'Tipe', 'RefId', 'Nilai', 'Diubah', 'Oleh'];
+const subSheet_ = () => sheet_(SH_SUB, SUB_HEAD);
+const ckSheet_ = () => sheet_(SH_CK, CK_HEAD);
+
+/* Semua penanda: { email: { 'S|syaratId': 'Ya'|'Tidak', 'B|subId': 'Ya'|'Tidak' } }. Default (tanpa baris) = Ya. */
+function ckAll_() {
+  const o = {};
+  ckSheet_().getDataRange().getValues().slice(1).forEach(r => {
+    const e = em(r[0]); (o[e] = o[e] || {})[String(r[1]) + '|' + String(r[2])] = String(r[3]);
+  });
+  return o;
+}
+const ckMap_ = email => ckAll_()[em(email)] || {};
+const needS_ = (m, id) => m['S|' + id] !== 'Tidak';   // dokumen perlu diunggah?
+const needB_ = (m, id) => m['B|' + id] !== 'Tidak';   // sub-keterangan diperlukan?
+
+function listSub_() {
+  return subSheet_().getDataRange().getValues().slice(1).filter(r => r[0])
+    .map(r => ({ id: String(r[0]), syaratId: String(r[1]), nama: String(r[2]), urut: Number(r[3]) || 0 }))
+    .sort((a, b) => a.urut - b.urut);
+}
+function hapusCkRef_(tipe, ref) {
+  const sh = ckSheet_(), v = sh.getDataRange().getValues();
+  for (let i = v.length - 1; i >= 1; i--) if (String(v[i][1]) === tipe && String(v[i][2]) === String(ref)) sh.deleteRow(i + 1);
+}
+
+/* Tambah / ubah / hapus keterangan dokumen (sub-ceklist). Tambah: satu baris teks = satu keterangan. */
+function saveSub(t, o) {
+  admin(t);
+  const sh = subSheet_(), v = sh.getDataRange().getValues();
+  if (o.hapus) {
+    for (let i = v.length - 1; i >= 1; i--) if (String(v[i][0]) === String(o.id)) sh.deleteRow(i + 1);
+    hapusCkRef_('B', o.id);
+    return 'Keterangan dihapus.';
+  }
+  const baris = String(o.nama || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  if (!baris.length) throw new Error('Keterangan dokumen wajib diisi.');
+  if (!rows(SH.S).some(x => String(x.id) === String(o.syaratId))) throw new Error('Syarat tidak ditemukan.');
+  if (o.id) {
+    for (let i = 1; i < v.length; i++) if (String(v[i][0]) === String(o.id)) {
+      const g = sh.getRange(i + 1, 3); g.setNumberFormat('@'); g.setValue(baris.join(' '));
+      return 'Keterangan diperbarui.';
+    }
+    throw new Error('Keterangan tidak ditemukan.');
+  }
+  let urut = v.slice(1).filter(r => String(r[1]) === String(o.syaratId)).length;
+  baris.forEach(n => append_(sh, [Utilities.getUuid().slice(0, 8), o.syaratId, n, ++urut]));
+  return baris.length + ' keterangan ditambahkan.';
+}
+
+function upsertCk_(email, tipe, ref, nilai, adm) {
+  const sh = ckSheet_(), v = sh.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++)
+    if (em(v[i][0]) === em(email) && String(v[i][1]) === tipe && String(v[i][2]) === String(ref)) {
+      const g = sh.getRange(i + 1, 4, 1, 3); g.setNumberFormat('@'); g.setValues([[nilai, now_(), adm]]); return;
+    }
+  append_(sh, [em(email), tipe, ref, nilai, now_(), adm]);
+}
+/* tipe 'S' = dokumen syarat (perlu diunggah atau tidak), 'B' = sub-keterangan (diperlukan atau tidak) */
+function setCk(t, o) {
+  const adm = admin(t).user, rk = getR(o.email);
+  if (o.tipe !== 'S' && o.tipe !== 'B') throw new Error('Tipe tidak valid.');
+  const nilai = o.nilai === 'Tidak' ? 'Tidak' : 'Ya';
+  const lock = LockService.getScriptLock(); lock.waitLock(15000);
+  try { upsertCk_(rk.email, o.tipe, String(o.refId), nilai, adm); } finally { lock.releaseLock(); }
+  return o.tipe === 'S' ? (nilai === 'Ya' ? 'Dokumen ditandai: perlu diunggah.' : 'Dokumen ditandai: tidak perlu diunggah.')
+                        : (nilai === 'Ya' ? 'Keterangan ditandai: diperlukan.' : 'Keterangan ditandai: tidak diperlukan.');
+}
+
+function getCkAdmin(t) {
+  admin(t);
+  return {
+    sub: listSub_(),
+    ck: ckSheet_().getDataRange().getValues().slice(1).map(r => ({ email: r[0], tipe: String(r[1]), refId: String(r[2]), nilai: String(r[3]) }))
+  };
+}
+function getMyChecklist(t) {
+  const email = rekananEmail_(t);
+  return { sub: listSub_(), ck: ckMap_(email) };
+}
+
+/* Data cetakan ceklist kelengkapan. Admin: kirim email rekanan. Rekanan: otomatis miliknya sendiri. */
+function getChecklistData(t, email) {
+  const s = sess(t);
+  let adm = '';
+  if (s.role === 'admin') adm = s.user; else email = s.email;
+  const r = getR(email), mp = ckMap_(r.email), sub = listSub_();
+  const docs = rows(SH.D).filter(d => em(d.email) === em(r.email));
+  const items = rows(SH.S).map(sy => {
+    const d = docs.find(x => String(x.syaratId) === String(sy.id));
+    return {
+      tahap: sy.tahap, nama: sy.nama, wajib: isT(sy.wajib), perlu: needS_(mp, sy.id),
+      status: d ? d.status : 'Belum diunggah', berkas: d ? d.fileName : '',
+      sub: sub.filter(b => b.syaratId === String(sy.id)).map(b => ({ nama: b.nama, perlu: needB_(mp, b.id) }))
+    };
+  });
+  return {
+    no: 'CL/' + Utilities.formatDate(new Date(), tz(), 'yyyyMMdd-HHmm'), waktu: now_(), admin: adm,
+    nama: r.nama, noKontrak: r.noKontrak, noSpmk: r.noSpmk, email: r.email, mulai: r.mulai, akhir: r.akhir, items: items
+  };
+}
+
+//Bagian Keuangan//
+/* =====================================================================
+   TAMBAHAN: KEUANGAN TERPADU + CEKLIST KELENGKAPAN TERPADU (ARSIP & KEUANGAN)
+   Hanya menambah, tidak mengubah kode di atas.
+   Peran baru 'keuangan' memakai tab akun sendiri (AkunKeuangan), sehingga tidak bisa
+   masuk lewat loginAdmin dan otomatis ditolak oleh semua fungsi admin() yang lama.
+   ===================================================================== */
+const SH_AK = 'AkunKeuangan', AK_HEAD = ['username', 'salt', 'hash'];
+const SH_KK = 'KontrakKeu', KK_HEAD = ['email', 'nilaiKontrak', 'sumber', 'tahun', 'diubah', 'oleh'];
+const SH_TM = 'Termin', TM_HEAD = ['id', 'email', 'termin', 'uraian', 'nilai', 'status', 'tglAjuan', 'tglBayar', 'noSp2d', 'catatan', 'diubah', 'oleh'];
+const SH_SK = 'SyaratKeu', SK_HEAD = ['id', 'nama', 'wajib', 'urut'];
+const SH_CKU = 'CeklistKeu', CKU_HEAD = ['terminId', 'syaratKeuId', 'nilai', 'diubah', 'oleh'];   // nilai: Ada | NA (tidak perlu)
+const SH_LOG = 'LogCeklist', LOG_HEAD = ['No', 'Waktu', 'Email', 'Perusahaan', 'TerminId', 'Cakupan', 'Dokumen wajib', 'Berkas keuangan wajib', 'Dicetak oleh', 'Peran'];
+const ST_TM = ['Diajukan', 'Diverifikasi', 'Dibayar', 'Ditolak'];
+const num_ = v => Number(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+const isTk_ = v => v === true || /^(true|ya)$/i.test(String(v));
+const rpKeu_ = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+function withLock_(fn) { const l = LockService.getScriptLock(); l.waitLock(20000); try { return fn(); } finally { l.releaseLock(); } }
+
+/* ---------- util tab ---------- */
+function tab_(name, head) {
+  const v = sheet_(name, head).getDataRange().getValues(), out = [];
+  for (let i = 1; i < v.length; i++) {
+    if (v[i][0] === '' || v[i][0] == null) continue;
+    const o = { _row: i + 1 };
+    head.forEach((k, j) => { const x = v[i][j]; o[k] = x instanceof Date ? x.toISOString() : x; });
+    out.push(o);
+  }
+  return out;
+}
+function putRow_(name, head, rowNo, arr) {
+  const g = sheet_(name, head).getRange(rowNo, 1, 1, arr.length);
+  g.setNumberFormat('@'); g.setValues([arr.map(x => String(x == null ? '' : x))]);
+}
+
+/* ---------- akses & akun admin keuangan ---------- */
+function keu_(t) {
+  const s = sess(t);
+  if (s.role !== 'admin' && s.role !== 'keuangan') throw new Error('Akses ditolak.');
+  return s;
+}
+function userTaken_(u) {
+  return rows(SH.A).some(x => em(x.username) === em(u)) || tab_(SH_AK, AK_HEAD).some(x => em(x.username) === em(u));
+}
+function loginKeuangan(user, pw) {
+  const u = em(user), g = guard('k_' + u);
+  const a = tab_(SH_AK, AK_HEAD).find(x => em(x.username) === u);
+  if (!a || a.hash !== hashPw(pw, a.salt)) { g.fail(); Utilities.sleep(700); throw new Error('Username atau kata sandi salah.'); }
+  g.ok();
+  return { token: mkSess({ role: 'keuangan', user: a.username }), role: 'keuangan', nama: a.username };
+}
+function listKeuangan(t) { admin(t); return tab_(SH_AK, AK_HEAD).map(a => String(a.username)); }
+function addKeuangan(t, u, pw) {
+  admin(t);
+  u = String(u || '').trim();
+  if (u.length < 4 || String(pw || '').length < 8) throw new Error('Username min. 4 karakter dan kata sandi min. 8 karakter.');
+  if (userTaken_(u)) throw new Error('Username sudah dipakai.');
+  const salt = Utilities.getUuid();
+  append_(sheet_(SH_AK, AK_HEAD), [u, salt, hashPw(pw, salt)]);
+  return 'Admin keuangan ditambahkan.';
+}
+function resetKeuangan(t, u, pw) {
+  admin(t);
+  if (String(pw || '').length < 8) throw new Error('Kata sandi min. 8 karakter.');
+  const a = tab_(SH_AK, AK_HEAD).find(x => em(x.username) === em(u));
+  if (!a) throw new Error('Akun tidak ditemukan.');
+  const salt = Utilities.getUuid();
+  putRow_(SH_AK, AK_HEAD, a._row, [a.username, salt, hashPw(pw, salt)]);
+  return 'Kata sandi direset.';
+}
+function deleteKeuangan(t, u) {
+  admin(t);
+  const a = tab_(SH_AK, AK_HEAD).find(x => em(x.username) === em(u));
+  if (!a) throw new Error('Akun tidak ditemukan.');
+  sheet_(SH_AK, AK_HEAD).deleteRow(a._row);
+  return 'Admin keuangan dihapus.';
+}
+function changeKeuCred(t, oldPw, newUser, newPw) {
+  const s = sess(t);
+  if (s.role !== 'keuangan') throw new Error('Akses ditolak.');
+  const a = tab_(SH_AK, AK_HEAD).find(x => em(x.username) === em(s.user));
+  if (!a || a.hash !== hashPw(oldPw, a.salt)) throw new Error('Kata sandi lama salah.');
+  newUser = String(newUser || '').trim();
+  if (newUser && newUser.length < 4) throw new Error('Username min. 4 karakter.');
+  if (newUser && em(newUser) !== em(s.user) && userTaken_(newUser)) throw new Error('Username sudah dipakai.');
+  if (newPw && String(newPw).length < 8) throw new Error('Kata sandi baru min. 8 karakter.');
+  const salt = Utilities.getUuid();
+  putRow_(SH_AK, AK_HEAD, a._row, [newUser || a.username, newPw ? salt : a.salt, newPw ? hashPw(newPw, salt) : a.hash]);
+  CacheService.getScriptCache().remove('s_' + t);
+  return 'Akun diperbarui. Silakan masuk kembali.';
+}
+/* Dipanggil dashboard setelah admin mengganti email rekanan (cascadeEmail_ lama tidak mencakup tab keuangan). */
+function sinkronEmailKeu(t, oldE, newE) {
+  admin(t);
+  const o = em(oldE), n = em(newE);
+  if (!o || !n || o === n) return 'ok';
+  [[SH_KK, KK_HEAD, 1], [SH_TM, TM_HEAD, 2]].forEach(p => {
+    const sh = sheet_(p[0], p[1]);
+    if (sh.getLastRow() < 2) return;
+    const rg = sh.getRange(2, p[2], sh.getLastRow() - 1, 1), v = rg.getValues();
+    let ch = false;
+    v.forEach(x => { if (em(x[0]) === o) { x[0] = n; ch = true; } });
+    if (ch) rg.setValues(v);
+  });
+  return 'ok';
+}
+
+/* ---------- syarat berkas keuangan (dapat disesuaikan) ---------- */
+function skAll_() {
+  let L = tab_(SH_SK, SK_HEAD);
+  if (!L.length && !P.getProperty('SK_SEEDED')) {
+    const sh = sheet_(SH_SK, SK_HEAD);
+    ['Surat permohonan pembayaran', 'Kwitansi bermeterai', 'Faktur pajak / bukti setor pajak', 'Berita Acara Pembayaran (BAP)', 'Rekening bank atas nama penyedia']
+      .forEach((n, i) => append_(sh, [Utilities.getUuid().slice(0, 8), n, 'Ya', i + 1]));
+    P.setProperty('SK_SEEDED', '1');
+    L = tab_(SH_SK, SK_HEAD);
+  }
+  return L.map(x => ({ id: String(x.id), nama: String(x.nama), wajib: isTk_(x.wajib), urut: Number(x.urut) || 0 })).sort((a, b) => a.urut - b.urut);
+}
+function hapusCkKeu_(kolom, val) {
+  const sh = sheet_(SH_CKU, CKU_HEAD), v = sh.getDataRange().getValues(), idx = CKU_HEAD.indexOf(kolom);
+  for (let i = v.length - 1; i >= 1; i--) if (String(v[i][idx]) === String(val)) sh.deleteRow(i + 1);
+}
+function saveSyaratKeu(t, o) {
+  keu_(t);
+  return withLock_(() => {
+    const all = skAll_();
+    if (o.hapus) {
+      const x = tab_(SH_SK, SK_HEAD).find(y => String(y.id) === String(o.id));
+      if (x) { sheet_(SH_SK, SK_HEAD).deleteRow(x._row); hapusCkKeu_('syaratKeuId', o.id); }
+      return 'Berkas dihapus dari daftar.';
+    }
+    const nama = String(o.nama || '').trim().slice(0, 150);
+    if (!nama) throw new Error('Nama berkas wajib diisi.');
+    if (o.id) {
+      const x = tab_(SH_SK, SK_HEAD).find(y => String(y.id) === String(o.id));
+      if (!x) throw new Error('Berkas tidak ditemukan.');
+      putRow_(SH_SK, SK_HEAD, x._row, [x.id, nama, o.wajib ? 'Ya' : 'Tidak', x.urut]);
+      return 'Berkas diperbarui.';
+    }
+    append_(sheet_(SH_SK, SK_HEAD), [Utilities.getUuid().slice(0, 8), nama, o.wajib ? 'Ya' : 'Tidak', all.reduce((a, b) => Math.max(a, b.urut), 0) + 1]);
+    return 'Berkas ditambahkan.';
+  });
+}
+
+/* ---------- data keuangan ---------- */
+const termOut_ = x => ({ id: String(x.id), email: String(x.email), termin: String(x.termin), uraian: String(x.uraian), nilai: num_(x.nilai), status: String(x.status),
+  tglAjuan: String(x.tglAjuan || ''), tglBayar: String(x.tglBayar || ''), noSp2d: String(x.noSp2d || ''), catatan: String(x.catatan || ''), diubah: String(x.diubah || ''), oleh: String(x.oleh || '') });
+
+function keuProg_(tid, ck, sk) {
+  const m = {};
+  ck.filter(x => String(x.terminId) === String(tid)).forEach(x => m[String(x.syaratKeuId)] = String(x.nilai));
+  const need = sk.filter(k => k.wajib && m[k.id] !== 'NA');
+  return { t: need.length, o: need.filter(k => m[k.id] === 'Ada').length, m: m };
+}
+/* Progres dokumen arsip (sama dengan rumus dashboard admin) + nilai kontrak. */
+function baseRek_() {
+  const CKA = ckAll_(), wajib = rows(SH.S).filter(x => isT(x.wajib)), docs = rows(SH.D), kk = tab_(SH_KK, KK_HEAD);
+  return rows(SH.R).map(r => {
+    const e = em(r.email), dd = docs.filter(d => em(d.email) === e), wj = wajib.filter(w => needS_(CKA[e] || {}, w.id));
+    const ok = wj.filter(w => dd.some(d => String(d.syaratId) === String(w.id) && d.status === 'Terverifikasi')).length;
+    const k = kk.find(x => em(x.email) === e) || {};
+    return { email: r.email, nama: r.nama, noKontrak: r.noKontrak, status: r.status, total: wj.length, ok: ok,
+      nilai: num_(k.nilaiKontrak), sumber: String(k.sumber || ''), tahun: String(k.tahun || '') };
+  });
+}
+function keuData(t) {
+  const s = keu_(t), rek = baseRek_(), mails = {};
+  rek.forEach(r => mails[em(r.email)] = 1);
+  return {
+    me: s.user, role: s.role, rekanan: rek,
+    termin: tab_(SH_TM, TM_HEAD).map(termOut_).filter(x => mails[em(x.email)]),
+    syaratKeu: skAll_(),
+    ckKeu: tab_(SH_CKU, CKU_HEAD).map(x => ({ terminId: String(x.terminId), syaratKeuId: String(x.syaratKeuId), nilai: String(x.nilai) }))
+  };
+}
+function kelengkapan_(email, terminId) {
+  const e = em(email), mp = ckMap_(e);
+  const wj = rows(SH.S).filter(x => isT(x.wajib) && needS_(mp, x.id));
+  const dd = rows(SH.D).filter(d => em(d.email) === e);
+  const dokOk = wj.filter(w => dd.some(d => String(d.syaratId) === String(w.id) && d.status === 'Terverifikasi')).length;
+  const p = keuProg_(terminId, tab_(SH_CKU, CKU_HEAD), skAll_());
+  return { dokOk: dokOk, dokTotal: wj.length, keuOk: p.o, keuTotal: p.t, lengkap: dokOk === wj.length && p.o === p.t };
+}
+
+function saveKontrakKeu(t, o) {
+  const s = keu_(t), r = getR(o.email), n = num_(o.nilai);
+  if (n < 0) throw new Error('Nilai kontrak tidak valid.');
+  return withLock_(() => {
+    const e = em(r.email), cur = tab_(SH_KK, KK_HEAD).find(x => em(x.email) === e);
+    const used = tab_(SH_TM, TM_HEAD).filter(x => em(x.email) === e && x.status !== 'Ditolak').reduce((a, x) => a + num_(x.nilai), 0);
+    if (n > 0 && used > n) throw new Error('Nilai kontrak lebih kecil dari total termin yang sudah dibuat (' + rpKeu_(used) + ').');
+    const row = [e, n, String(o.sumber || '').trim().slice(0, 80), String(o.tahun || '').trim().slice(0, 10), now_(), s.user];
+    if (cur) putRow_(SH_KK, KK_HEAD, cur._row, row); else append_(sheet_(SH_KK, KK_HEAD), row);
+    return 'Nilai kontrak tersimpan.';
+  });
+}
+/* Tambah / ubah termin; hapus bila o.hapus. Termin yang sudah Dibayar terkunci, hanya admin yang boleh mengubah. */
+function saveTermin(t, o) {
+  const s = keu_(t);
+  return withLock_(() => {
+    const all = tab_(SH_TM, TM_HEAD);
+    if (o.hapus) {
+      const x = all.find(y => String(y.id) === String(o.id));
+      if (!x) throw new Error('Termin tidak ditemukan.');
+      if (x.status === 'Dibayar' && s.role !== 'admin') throw new Error('Termin yang sudah dibayar hanya dapat dihapus admin.');
+      hapusCkKeu_('terminId', x.id);
+      sheet_(SH_TM, TM_HEAD).deleteRow(x._row);
+      return 'Termin dihapus.';
+    }
+    const r = getR(o.email), e = em(r.email), nilai = num_(o.nilai);
+    const nm = String(o.termin || '').trim().slice(0, 60), ur = String(o.uraian || '').trim().slice(0, 200);
+    if (!nm || !ur) throw new Error('Termin dan uraian wajib diisi.');
+    if (nilai <= 0) throw new Error('Nilai termin harus lebih dari 0.');
+    if (o.tglAjuan && !isD(o.tglAjuan)) throw new Error('Tanggal pengajuan tidak valid.');
+    const cur = o.id ? all.find(y => String(y.id) === String(o.id)) : null;
+    if (o.id && !cur) throw new Error('Termin tidak ditemukan.');
+    if (cur && cur.status === 'Dibayar' && s.role !== 'admin') throw new Error('Termin sudah dibayar dan terkunci. Hanya admin yang dapat mengubah.');
+    const kk = tab_(SH_KK, KK_HEAD).find(x => em(x.email) === e), pagu = kk ? num_(kk.nilaiKontrak) : 0;
+    const used = all.filter(y => em(y.email) === e && y.status !== 'Ditolak' && (!cur || y._row !== cur._row)).reduce((a, y) => a + num_(y.nilai), 0);
+    if (pagu > 0 && used + nilai > pagu) throw new Error('Total termin (' + rpKeu_(used + nilai) + ') melebihi nilai kontrak (' + rpKeu_(pagu) + ').');
+    if (cur) {
+      putRow_(SH_TM, TM_HEAD, cur._row, [cur.id, e, nm, ur, nilai, cur.status, o.tglAjuan || '', cur.tglBayar, cur.noSp2d, cur.catatan, now_(), s.user]);
+      return 'Termin diperbarui.';
+    }
+    append_(sheet_(SH_TM, TM_HEAD), [Utilities.getUuid().slice(0, 8), e, nm, ur, nilai, 'Diajukan', o.tglAjuan || today(), '', '', '', now_(), s.user]);
+    return 'Termin ditambahkan.';
+  });
+}
+/* Status: Diajukan > Diverifikasi > Dibayar (atau Ditolak). Verifikasi/bayar dengan berkas belum lengkap butuh konfirmasi (o.paksa) dan tercatat. */
+function setStatusTermin(t, o) {
+  const s = keu_(t);
+  if (ST_TM.indexOf(o.status) < 0) throw new Error('Status tidak valid.');
+  return withLock_(() => {
+    const x = tab_(SH_TM, TM_HEAD).find(y => String(y.id) === String(o.id));
+    if (!x) throw new Error('Termin tidak ditemukan.');
+    if (x.status === 'Dibayar' && s.role !== 'admin') throw new Error('Termin sudah dibayar dan terkunci. Hanya admin yang dapat mengubah.');
+    let tglBayar = '', sp2d = '', cat = String(o.catatan || '').trim().slice(0, 300);
+    if (o.status === 'Dibayar') {
+      tglBayar = String(o.tglBayar || ''); sp2d = String(o.noSp2d || '').trim().slice(0, 60);
+      if (!isD(tglBayar)) throw new Error('Tanggal bayar wajib diisi.');
+      if (!sp2d) throw new Error('Nomor SP2D / bukti bayar wajib diisi.');
+    }
+    if (o.status === 'Dibayar' || o.status === 'Diverifikasi') {
+      const k = kelengkapan_(x.email, x.id);
+      if (!k.lengkap) {
+        if (!o.paksa) throw new Error('KONFIRMASI: Kelengkapan belum penuh (dokumen arsip ' + k.dokOk + '/' + k.dokTotal + ', berkas keuangan ' + k.keuOk + '/' + k.keuTotal + '). Tetap lanjutkan?');
+        cat = (cat ? cat + ' ' : '') + '[diproses dengan berkas belum lengkap, dikonfirmasi ' + s.user + ' ' + now_() + ']';
+      }
+    }
+    putRow_(SH_TM, TM_HEAD, x._row, [x.id, x.email, x.termin, x.uraian, x.nilai, o.status, x.tglAjuan, tglBayar, sp2d, cat, now_(), s.user]);
+    return 'Status termin: ' + o.status + '.';
+  });
+}
+/* Tanda berkas keuangan per termin. nilai: 'Ada' | 'NA' (tidak perlu) | '' (belum ada). */
+function setCkKeu(t, o) {
+  const s = keu_(t), nilai = (o.nilai === 'Ada' || o.nilai === 'NA') ? o.nilai : '';
+  return withLock_(() => {
+    const x = tab_(SH_TM, TM_HEAD).find(y => String(y.id) === String(o.terminId));
+    if (!x) throw new Error('Termin tidak ditemukan.');
+    if (x.status === 'Dibayar' && s.role !== 'admin') throw new Error('Termin sudah dibayar dan terkunci.');
+    if (!skAll_().some(k => k.id === String(o.syaratKeuId))) throw new Error('Berkas tidak ditemukan.');
+    const cur = tab_(SH_CKU, CKU_HEAD).find(y => String(y.terminId) === String(o.terminId) && String(y.syaratKeuId) === String(o.syaratKeuId));
+    if (cur) {
+      if (nilai === '') sheet_(SH_CKU, CKU_HEAD).deleteRow(cur._row);
+      else putRow_(SH_CKU, CKU_HEAD, cur._row, [o.terminId, o.syaratKeuId, nilai, now_(), s.user]);
+    } else if (nilai !== '') append_(sheet_(SH_CKU, CKU_HEAD), [o.terminId, o.syaratKeuId, nilai, now_(), s.user]);
+    return 'Tersimpan.';
+  });
+}
+
+/* ---------- ceklist kelengkapan terpadu (arsip + keuangan): laporan & bukti, dapat dicetak admin dan keuangan ---------- */
+function getChecklistKeu(t, email, terminId) {
+  const s = keu_(t), r = getR(email), e = em(r.email), mp = ckMap_(e), sub = listSub_();
+  const docs = rows(SH.D).filter(d => em(d.email) === e);
+  const items = rows(SH.S).map(sy => {
+    const d = docs.find(x => String(x.syaratId) === String(sy.id));
+    return { tahap: sy.tahap, nama: sy.nama, wajib: isT(sy.wajib), perlu: needS_(mp, sy.id),
+      status: d ? d.status : 'Belum diunggah', berkas: d ? d.fileName : '',
+      sub: sub.filter(b => b.syaratId === String(sy.id)).map(b => ({ nama: b.nama, perlu: needB_(mp, b.id) })) };
+  });
+  const dw = items.filter(x => x.perlu && x.wajib), dokOk = dw.filter(x => x.status === 'Terverifikasi').length;
+  const k = tab_(SH_KK, KK_HEAD).find(x => em(x.email) === e) || {};
+  const sk = skAll_(), ck = tab_(SH_CKU, CKU_HEAD);
+  const termList = tab_(SH_TM, TM_HEAD).filter(x => em(x.email) === e).map(termOut_).map(x => {
+    const p = keuProg_(x.id, ck, sk); return Object.assign({}, x, { keuOk: p.o, keuTotal: p.t });
+  });
+  let termin = null, keuItems = [], keuOk = 0, keuTotal = 0;
+  if (terminId) {
+    termin = termList.find(x => x.id === String(terminId));
+    if (!termin) throw new Error('Termin tidak ditemukan.');
+    const p = keuProg_(terminId, ck, sk);
+    keuOk = p.o; keuTotal = p.t;
+    keuItems = sk.map(b => ({ nama: b.nama, wajib: b.wajib, perlu: p.m[b.id] !== 'NA', ada: p.m[b.id] === 'Ada' }));
+  }
+  const lengkap = dokOk === dw.length && (!terminId || keuOk === keuTotal);
+  const no = 'CL-TPD/' + Utilities.formatDate(new Date(), tz(), 'yyyyMMdd-HHmmss'), wk = now_();
+  try {   // jejak bukti: setiap ceklist yang diterbitkan tercatat
+    append_(sheet_(SH_LOG, LOG_HEAD), [no, wk, e, r.nama, terminId || '', termin ? termin.termin : 'Arsip', dokOk + '/' + dw.length, termin ? keuOk + '/' + keuTotal : '-', s.user, s.role]);
+  } catch (x) {}
+  return { no: no, waktu: wk, oleh: s.user, peran: s.role, nama: r.nama, noKontrak: r.noKontrak, noSpmk: r.noSpmk, email: r.email,
+    mulai: r.mulai, akhir: r.akhir, nilai: num_(k.nilaiKontrak), sumber: String(k.sumber || ''), tahun: String(k.tahun || ''),
+    items: items, dokOk: dokOk, dokTotal: dw.length, termin: termin, keuItems: keuItems, keuOk: keuOk, keuTotal: keuTotal,
+    termList: termList, lengkap: lengkap };
+}
+
+/* Ringkasan keuangan per rekanan ke Google Sheet (tab RingkasanKeu). */
+function saveRingkasanKeu(t) {
+  keu_(t);
+  const H = ['Perusahaan', 'No. Kontrak', 'Email', 'Nilai kontrak', 'Diajukan', 'Diverifikasi', 'Dibayar', 'Sisa', '% realisasi', 'Dokumen wajib terverifikasi', '% dokumen', 'Jumlah termin', 'Diperbarui'];
+  const sh = sheet_('RingkasanKeu', H), tm = tab_(SH_TM, TM_HEAD).map(termOut_), wk = now_();
+  const sm = (L, st) => L.filter(x => x.status === st).reduce((a, x) => a + x.nilai, 0);
+  const data = baseRek_().map(r => {
+    const L = tm.filter(x => em(x.email) === em(r.email)), by = sm(L, 'Dibayar');
+    return [r.nama, r.noKontrak, r.email, r.nilai, sm(L, 'Diajukan'), sm(L, 'Diverifikasi'), by, r.nilai - by, r.nilai ? Math.round(by / r.nilai * 100) : 0,
+      r.ok + '/' + r.total, r.total ? Math.round(r.ok / r.total * 100) : 0, L.length, wk];
+  });
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, H.length).clearContent();
+  if (data.length) {
+    [[1, 3], [10, 1], [13, 1]].forEach(p => sh.getRange(2, p[0], data.length, p[1]).setNumberFormat('@'));
+    sh.getRange(2, 1, data.length, H.length).setValues(data);
+  }
+  return { msg: 'Ringkasan keuangan tersimpan di tab "RingkasanKeu".', url: ss_().getUrl() + '#gid=' + sh.getSheetId() };
+}
+
+/* =====================================================================
+   TAMBAHAN 2: pendaftaran tab/akun keuangan di sheet + data dashboard keuangan lengkap
+   ===================================================================== */
+function siapkanTabKeu_() {
+  [[SH_AK, AK_HEAD], [SH_KK, KK_HEAD], [SH_TM, TM_HEAD], [SH_SK, SK_HEAD], [SH_CKU, CKU_HEAD], [SH_LOG, LOG_HEAD]]
+    .forEach(p => sheet_(p[0], p[1]));
+  skAll_();
+}
+/* Jalankan SEKALI dari editor Apps Script. Membuat semua tab keuangan; bila belum ada akun, membuat akun awal "keuangan" dengan sandi acak (lihat Logs). */
+function setupKeuangan() {
+  siapkanTabKeu_();
+  if (!tab_(SH_AK, AK_HEAD).length) {
+    const pw = 'Keu#' + Utilities.getUuid().slice(0, 8), salt = Utilities.getUuid();
+    append_(sheet_(SH_AK, AK_HEAD), ['keuangan', salt, hashPw(pw, salt)]);
+    Logger.log('Akun keuangan awal -> username: keuangan | sandi: ' + pw + ' (segera ganti setelah login)');
+  } else Logger.log('Akun keuangan sudah terdaftar di tab AkunKeuangan: ' + tab_(SH_AK, AK_HEAD).length + ' akun.');
+}
+/* Data dashboard keuangan + masa akhir kontrak dan jumlah dokumen arsip menunggu verifikasi per rekanan. */
+function keuData2(t) {
+  const d = keuData(t), mp = {}, wt = {};
+  rows(SH.R).forEach(r => mp[em(r.email)] = { akhir: String(r.akhir || ''), aktif: r.status });
+  rows(SH.D).forEach(x => { if (x.status === 'Menunggu Verifikasi') wt[em(x.email)] = (wt[em(x.email)] || 0) + 1; });
+  d.rekanan = d.rekanan.map(r => Object.assign({}, r, { akhir: (mp[em(r.email)] || {}).akhir || '', menunggu: wt[em(r.email)] || 0 }));
+  return d;
+}
+
+/* =====================================================================
+   TAMBAHAN: jenis pekerjaan, bentuk kontrak, nilai kontrak, aturan syarat
+   File baru (Profil.gs). Code.gs tidak diubah.
+   ===================================================================== */
+const SH_PR = 'ProfilKontrak', PR_HEAD = ['email', 'jenis', 'pilihanBentuk', 'diubah', 'oleh'];
+const SH_AT = 'AturanSyarat', AT_HEAD = ['syaratId', 'jenis', 'bentuk'];
+const JENIS_ = ['Jasa Konstruksi', 'Jasa Konsultansi'];
+const BENTUK_ = ['SPK', 'Surat Perjanjian'];
+/* Batas tertinggi SPK (Perpres 46/2025 Pasal 28). Ubah di sini bila peraturan berubah. */
+const BATAS_SPK_ = { 'Jasa Konstruksi': 400000000, 'Jasa Konsultansi': 100000000 };
+
+const bentuk_ = (jenis, nilai, pilih) => BENTUK_.indexOf(pilih) >= 0 ? pilih
+  : (!BATAS_SPK_[jenis] || !(nilai > 0) ? '' : (nilai <= BATAS_SPK_[jenis] ? 'SPK' : 'Surat Perjanjian'));
+
+function profilMap_() {
+  const nilai = {}, o = {};
+  tab_(SH_KK, KK_HEAD).forEach(k => nilai[em(k.email)] = num_(k.nilaiKontrak));
+  tab_(SH_PR, PR_HEAD).forEach(p => {
+    const e = em(p.email), n = nilai[e] || 0, pilih = String(p.pilihanBentuk || '');
+    o[e] = { jenis: String(p.jenis), pilih: pilih, nilai: n, bentuk: bentuk_(String(p.jenis), n, pilih) };
+  });
+  return o;
+}
+function aturanMap_() {
+  const o = {};
+  tab_(SH_AT, AT_HEAD).forEach(a => o[String(a.syaratId)] = { jenis: String(a.jenis || ''), bentuk: String(a.bentuk || '') });
+  return o;
+}
+
+/* Menerapkan aturan ke sheet Ceklist. Tanda yang diubah manual oleh admin tidak ditimpa. */
+function terapkanAturan_(hanyaEmail) {
+  const profil = profilMap_(), aturan = aturanMap_(), syarat = rows(SH.S);
+  const sh = ckSheet_(), v = sh.getDataRange().getValues(), ada = {}, baru = [], wk = now_();
+  for (let i = 1; i < v.length; i++) if (String(v[i][1]) === 'S') ada[em(v[i][0]) + '|' + v[i][2]] = i;
+  Object.keys(profil).filter(e => !hanyaEmail || e === em(hanyaEmail)).forEach(e => {
+    const p = profil[e];
+    syarat.forEach(s => {
+      const a = aturan[String(s.id)] || {};
+      const berlaku = (!a.jenis || a.jenis === p.jenis) && (!a.bentuk || !p.bentuk || a.bentuk === p.bentuk);
+      const nilai = berlaku ? 'Ya' : 'Tidak', i = ada[e + '|' + s.id];
+      if (i === undefined) { if (!berlaku) baru.push([e, 'S', String(s.id), nilai, wk, 'aturan']); }
+      else if (String(v[i][5]) === 'aturan' && String(v[i][3]) !== nilai)
+        sh.getRange(i + 1, 4, 1, 2).setNumberFormat('@').setValues([[nilai, wk]]);
+    });
+  });
+  if (baru.length) sh.getRange(sh.getLastRow() + 1, 1, baru.length, 6).setNumberFormat('@').setValues(baru);
+}
+
+function tulisProfil_(email, o, oleh) {
+  const e = em(email), n = num_(o.nilai);
+  if (JENIS_.indexOf(o.jenis) < 0) throw new Error('Pilih jenis pekerjaan.');
+  if (!(n > 0)) throw new Error('Nilai kontrak wajib diisi.');
+  const used = tab_(SH_TM, TM_HEAD).filter(x => em(x.email) === e && x.status !== 'Ditolak').reduce((a, x) => a + num_(x.nilai), 0);
+  if (used > n) throw new Error('Nilai kontrak lebih kecil dari total termin (' + rpKeu_(used) + ').');
+  const kk = tab_(SH_KK, KK_HEAD).find(x => em(x.email) === e);
+  const rowK = [e, n, kk ? kk.sumber : '', kk ? kk.tahun : '', now_(), oleh];
+  if (kk) putRow_(SH_KK, KK_HEAD, kk._row, rowK); else append_(sheet_(SH_KK, KK_HEAD), rowK);
+  const pr = tab_(SH_PR, PR_HEAD).find(x => em(x.email) === e);
+  const rowP = [e, o.jenis, BENTUK_.indexOf(o.pilih) >= 0 ? o.pilih : '', now_(), oleh];
+  if (pr) putRow_(SH_PR, PR_HEAD, pr._row, rowP); else append_(sheet_(SH_PR, PR_HEAD), rowP);
+}
+
+/* Pendaftaran rekanan beserta jenis dan nilai kontrak. Bentuk kontrak dihitung otomatis. */
+function registerRekanan2(d) {
+  if (JENIS_.indexOf(d.jenis) < 0) throw new Error('Pilih jenis pekerjaan.');
+  if (!(num_(d.nilai) > 0)) throw new Error('Nilai kontrak wajib diisi.');
+  return withLock_(() => {
+    const msg = registerRekanan(d);   // validasi lama, termasuk menolak email yang sudah terdaftar
+    tulisProfil_(d.email, { jenis: d.jenis, nilai: d.nilai, pilih: '' }, 'pendaftaran');
+    terapkanAturan_(d.email);
+    return msg;
+  });
+}
+function profilAdmin(t) { admin(t); return { profil: profilMap_(), aturan: aturanMap_() }; }
+function saveProfil(t, o) {
+  const adm = admin(t).user, r = getR(o.email);
+  return withLock_(() => { tulisProfil_(r.email, o, adm); terapkanAturan_(r.email); return 'Data kontrak tersimpan, syarat disesuaikan.'; });
+}
+function saveAturan(t, o) {
+  admin(t);
+  if (!rows(SH.S).some(x => String(x.id) === String(o.syaratId))) throw new Error('Syarat tidak ditemukan.');
+  const j = JENIS_.indexOf(o.jenis) >= 0 ? o.jenis : '', b = BENTUK_.indexOf(o.bentuk) >= 0 ? o.bentuk : '';
+  return withLock_(() => {
+    const cur = tab_(SH_AT, AT_HEAD).find(x => String(x.syaratId) === String(o.syaratId));
+    if (cur) putRow_(SH_AT, AT_HEAD, cur._row, [o.syaratId, j, b]); else append_(sheet_(SH_AT, AT_HEAD), [o.syaratId, j, b]);
+    terapkanAturan_();
+    return 'Aturan syarat tersimpan.';
+  });
+}
+function sinkronEmailProfil(t, lama, baru) {
+  admin(t); getR(baru);
+  const p = tab_(SH_PR, PR_HEAD).find(x => em(x.email) === em(lama));
+  if (p) putRow_(SH_PR, PR_HEAD, p._row, [em(baru), p.jenis, p.pilihanBentuk, p.diubah, p.oleh]);
+  return 'ok';
+}
+
+/* =====================================================================
+   TAMBAHAN: rencana & pengajuan pencairan oleh rekanan (uang muka, termin, pelunasan)
+   File baru (Pencairan.gs). Memakai tab Termin, SyaratKeu, CeklistKeu yang sudah ada.
+   ===================================================================== */
+const SH_AKE = 'AturanKeu', AKE_HEAD = ['syaratKeuId', 'untuk'];
+const SH_SIAP = 'SyaratSiap', SIAP_HEAD = ['terminId', 'diubah', 'oleh'];   // rencana yang syaratnya sudah diisi admin
+const siap_ = () => { const o = {}; tab_(SH_SIAP, SIAP_HEAD).forEach(x => o[String(x.terminId)] = 1); return o; };
+const teks_ = (v, n) => { const s = String(v || '').trim().slice(0, n); return /^[=+\-@]/.test(s) ? "'" + s : s; };
+const JENIS_CAIR_ = ['Uang Muka', 'Termin', 'Pelunasan'];
+/* Jenis pencairan dibaca dari nama termin, jadi termin buatan admin juga ikut aturan. */
+const jenisCair_ = nama => /uang\s*muka/i.test(nama) ? 'Uang Muka' : (/pelunasan|akhir|retensi/i.test(nama) ? 'Pelunasan' : 'Termin');
+
+function aturanKeuMap_() {
+  const o = {};
+  tab_(SH_AKE, AKE_HEAD).forEach(a => o[String(a.syaratKeuId)] = String(a.untuk).split(',').filter(x => JENIS_CAIR_.indexOf(x) >= 0));
+  return o;   // tanpa baris = berlaku untuk semua jenis
+}
+
+/* Berkas yang tidak berlaku ditandai NA oleh 'aturan'. Tanda manual dan termin Dibayar tidak diubah. */
+function terapkanKeu_() {
+  const at = aturanKeuMap_(), sk = skAll_(), S = siap_(), tm = tab_(SH_TM, TM_HEAD).filter(x => x.status !== 'Dibayar' && !S[String(x.id)]);   // yang sudah diisi admin tidak diubah
+  const sh = sheet_(SH_CKU, CKU_HEAD), v = sh.getDataRange().getValues(), ada = {}, hapus = [], baru = [], wk = now_();
+  for (let i = 1; i < v.length; i++) ada[v[i][0] + '|' + v[i][1]] = i;
+  tm.forEach(x => sk.forEach(k => {
+    const berlaku = !at[k.id] || at[k.id].indexOf(jenisCair_(x.termin)) >= 0, i = ada[x.id + '|' + k.id];
+    if (i === undefined) { if (!berlaku) baru.push([String(x.id), k.id, 'NA', wk, 'aturan']); }
+    else if (berlaku && String(v[i][4]) === 'aturan') hapus.push(i + 1);
+  }));
+  hapus.sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+  baru.forEach(r => append_(sh, r));
+}
+function terapkanKeu(t) { keu_(t); return withLock_(() => { terapkanKeu_(); return 'ok'; }); }
+function aturanKeu(t) { keu_(t); return aturanKeuMap_(); }
+function simpanAturanKeu(t, o) {
+  keu_(t);
+  if (!skAll_().some(k => k.id === String(o.syaratKeuId))) throw new Error('Berkas tidak ditemukan.');
+  const untuk = JENIS_CAIR_.filter(j => (o.untuk || []).indexOf(j) >= 0).join(',') || '-';
+  return withLock_(() => {
+    const cur = tab_(SH_AKE, AKE_HEAD).find(x => String(x.syaratKeuId) === String(o.syaratKeuId));
+    if (cur) putRow_(SH_AKE, AKE_HEAD, cur._row, [o.syaratKeuId, untuk]); else append_(sheet_(SH_AKE, AKE_HEAD), [o.syaratKeuId, untuk]);
+    terapkanKeu_();
+    return 'Syarat pencairan disesuaikan.';
+  });
+}
+
+/* ---------- sisi rekanan: hanya memberi tahu rencana, hanya data miliknya ---------- */
+function pencairanSaya(t) {
+  const e = rekananEmail_(t), sk = skAll_(), ck = tab_(SH_CKU, CKU_HEAD), S = siap_();
+  return {
+    syarat: sk.map(k => ({ id: k.id, nama: k.nama, wajib: k.wajib })),
+    termin: tab_(SH_TM, TM_HEAD).filter(x => em(x.email) === e).map(termOut_).map(x => {
+      const siap = !!S[x.id] || x.status !== 'Rencana';
+      return { id: x.id, termin: x.termin, jenis: jenisCair_(x.termin), uraian: x.uraian, nilai: x.nilai, status: x.status,
+        tglAjuan: x.tglAjuan, catatan: x.catatan, siap: siap, ck: siap ? keuProg_(x.id, ck, sk).m : {} };
+    })
+  };
+}
+function milikSaya_(email, id) {
+  const x = tab_(SH_TM, TM_HEAD).find(y => String(y.id) === String(id) && em(y.email) === email);
+  if (!x) throw new Error('Data pencairan tidak ditemukan.');
+  if (x.status !== 'Rencana' || siap_()[String(x.id)]) throw new Error('Sudah diproses admin, tidak dapat diubah.');
+  return x;
+}
+function simpanRencana(t, o) {
+  const e = rekananEmail_(t);
+  if (JENIS_CAIR_.indexOf(o.jenis) < 0) throw new Error('Pilih jenis pencairan.');
+  if (!isD(o.tanggal)) throw new Error('Tanggal rencana wajib diisi.');
+  const ur = teks_(o.uraian, 200) || 'Rencana pencairan ' + o.jenis;
+  return withLock_(() => {
+    const cur = o.id ? milikSaya_(e, o.id) : null;
+    const lain = tab_(SH_TM, TM_HEAD).filter(x => em(x.email) === e && x.status !== 'Ditolak' && (!cur || x._row !== cur._row));
+    if (o.jenis !== 'Termin' && lain.some(x => jenisCair_(x.termin) === o.jenis)) throw new Error(o.jenis + ' sudah ada.');
+    let nama = o.jenis;
+    if (o.jenis === 'Termin') {
+      if (cur && jenisCair_(cur.termin) === 'Termin') nama = cur.termin;
+      else { let n = 1; while (lain.some(x => x.termin === 'Termin ' + n)) n++; nama = 'Termin ' + n; }
+    }
+    const row = [cur ? cur.id : Utilities.getUuid().slice(0, 8), e, nama, ur, 0, 'Rencana', o.tanggal, '', '', '', now_(), e];
+    if (cur) putRow_(SH_TM, TM_HEAD, cur._row, row); else append_(sheet_(SH_TM, TM_HEAD), row);
+    terapkanKeu_();
+    return 'Rencana terkirim ke admin.';
+  });
+}
+function hapusRencana(t, id) {
+  const e = rekananEmail_(t);
+  return withLock_(() => {
+    const x = milikSaya_(e, id);
+    hapusCkKeu_('terminId', x.id);
+    sheet_(SH_TM, TM_HEAD).deleteRow(x._row);
+    return 'Rencana dibatalkan.';
+  });
+}
+
+/* ---------- sisi admin: isi nilai dan syarat untuk tiap rencana ---------- */
+function rencanaMasuk(t) {
+  keu_(t);
+  const nama = {}, S = siap_(), sk = skAll_(), ck = tab_(SH_CKU, CKU_HEAD);
+  rows(SH.R).forEach(r => nama[em(r.email)] = r.nama);
+  return {
+    syarat: sk.map(k => ({ id: k.id, nama: k.nama, wajib: k.wajib })),
+    rencana: tab_(SH_TM, TM_HEAD).filter(x => x.status === 'Rencana').map(termOut_).map(x =>
+      ({ id: x.id, perusahaan: nama[em(x.email)] || x.email, termin: x.termin, uraian: x.uraian, tanggal: x.tglAjuan, nilai: x.nilai,
+         siap: !!S[x.id], ck: keuProg_(x.id, ck, sk).m }))
+  };
+}
+/* o: { id, nilai, pilih: [id berkas], baru: 'satu nama per baris' } */
+function isiSyaratRencana(t, o) {
+  const s = keu_(t), nilai = Math.round(Number(o.nilai) || 0);
+  if (!(nilai > 0)) throw new Error('Isi nilai pencairan.');
+  return withLock_(() => {
+    const all = tab_(SH_TM, TM_HEAD), x = all.find(y => String(y.id) === String(o.id));
+    if (!x || x.status !== 'Rencana') throw new Error('Rencana tidak ditemukan atau sudah diproses.');
+    const e = em(x.email), kk = tab_(SH_KK, KK_HEAD).find(y => em(y.email) === e), pagu = kk ? num_(kk.nilaiKontrak) : 0;
+    const total = all.filter(y => em(y.email) === e && y.status !== 'Ditolak' && y._row !== x._row).reduce((a, y) => a + num_(y.nilai), nilai);
+    if (pagu > 0 && total > pagu) throw new Error('Total pencairan (' + rpKeu_(total) + ') melebihi nilai kontrak (' + rpKeu_(pagu) + ').');
+    const pilih = (o.pilih || []).map(String), wk = now_(), tid = String(x.id), lama = skAll_();
+    const baru = String(o.baru || '').split(/\r?\n/).map(n => teks_(n, 150)).filter(Boolean);
+    if (!pilih.length && !baru.length) throw new Error('Pilih atau tulis minimal satu syarat berkas.');
+    let urut = lama.reduce((a, k) => Math.max(a, k.urut), 0);
+    const S = siap_();
+    baru.forEach(n => {
+      const ada = lama.find(k => k.nama.toLowerCase() === n.toLowerCase());
+      if (ada) { pilih.push(ada.id); return; }
+      const id = Utilities.getUuid().slice(0, 8);
+      append_(sheet_(SH_SK, SK_HEAD), [id, n, 'Ya', ++urut]);
+      append_(sheet_(SH_AKE, AKE_HEAD), [id, '-']);   // berkas khusus: tidak otomatis berlaku pada pencairan lain
+      all.filter(y => String(y.id) !== tid && (S[String(y.id)] || y.status === 'Dibayar'))
+        .forEach(y => append_(sheet_(SH_CKU, CKU_HEAD), [String(y.id), id, 'NA', wk, 'aturan']));
+      pilih.push(id);
+    });
+    const sh = sheet_(SH_CKU, CKU_HEAD), v = sh.getDataRange().getValues(), punya = {};
+    for (let i = v.length - 1; i >= 1; i--) if (String(v[i][0]) === tid) {
+      const dipilih = pilih.indexOf(String(v[i][1])) >= 0;
+      if (dipilih === (String(v[i][2]) === 'NA')) sh.deleteRow(i + 1); else punya[String(v[i][1])] = 1;
+    }
+    skAll_().filter(k => pilih.indexOf(k.id) < 0 && !punya[k.id]).forEach(k => append_(sh, [tid, k.id, 'NA', wk, s.user]));
+    if (!S[tid]) append_(sheet_(SH_SIAP, SIAP_HEAD), [tid, wk, s.user]);
+    putRow_(SH_TM, TM_HEAD, x._row, [x.id, x.email, x.termin, x.uraian, nilai, x.status, x.tglAjuan, x.tglBayar, x.noSp2d, x.catatan, wk, s.user]);
+    terapkanKeu_();
+    return 'Syarat tersimpan dan sudah terlihat oleh rekanan.';
+  });
+}
+/* =====================================================================
+   TAMBAHAN: jenis pekerjaan, bentuk kontrak, nilai kontrak, aturan syarat
+   File baru (Profil.gs). Code.gs tidak diubah.
+   ===================================================================== */
+
+
+
+
+/* Batas tertinggi SPK (Perpres 46/2025 Pasal 28). Ubah di sini bila peraturan berubah. */
+
+
+
+
+function profilMap_() {
+  const nilai = {}, o = {};
+  tab_(SH_KK, KK_HEAD).forEach(k => nilai[em(k.email)] = num_(k.nilaiKontrak));
+  tab_(SH_PR, PR_HEAD).forEach(p => {
+    const e = em(p.email), n = nilai[e] || 0, pilih = String(p.pilihanBentuk || '');
+    o[e] = { jenis: String(p.jenis), pilih: pilih, nilai: n, bentuk: bentuk_(String(p.jenis), n, pilih) };
+  });
+  return o;
+}
+function aturanMap_() {
+  const o = {};
+  tab_(SH_AT, AT_HEAD).forEach(a => o[String(a.syaratId)] = { jenis: String(a.jenis || ''), bentuk: String(a.bentuk || '') });
+  return o;
+}
+
+/* Menerapkan aturan ke sheet Ceklist. Tanda yang diubah manual oleh admin tidak ditimpa. */
+function terapkanAturan_(hanyaEmail) {
+  const profil = profilMap_(), aturan = aturanMap_(), syarat = rows(SH.S);
+  const sh = ckSheet_(), v = sh.getDataRange().getValues(), ada = {}, baru = [], wk = now_();
+  for (let i = 1; i < v.length; i++) if (String(v[i][1]) === 'S') ada[em(v[i][0]) + '|' + v[i][2]] = i;
+  Object.keys(profil).filter(e => !hanyaEmail || e === em(hanyaEmail)).forEach(e => {
+    const p = profil[e];
+    syarat.forEach(s => {
+      const a = aturan[String(s.id)] || {};
+      const berlaku = (!a.jenis || a.jenis === p.jenis) && (!a.bentuk || !p.bentuk || a.bentuk === p.bentuk);
+      const nilai = berlaku ? 'Ya' : 'Tidak', i = ada[e + '|' + s.id];
+      if (i === undefined) { if (!berlaku) baru.push([e, 'S', String(s.id), nilai, wk, 'aturan']); }
+      else if (String(v[i][5]) === 'aturan' && String(v[i][3]) !== nilai)
+        sh.getRange(i + 1, 4, 1, 2).setNumberFormat('@').setValues([[nilai, wk]]);
+    });
+  });
+  if (baru.length) sh.getRange(sh.getLastRow() + 1, 1, baru.length, 6).setNumberFormat('@').setValues(baru);
+}
+
+function tulisProfil_(email, o, oleh) {
+  const e = em(email), n = num_(o.nilai);
+  if (JENIS_.indexOf(o.jenis) < 0) throw new Error('Pilih jenis pekerjaan.');
+  if (!(n > 0)) throw new Error('Nilai kontrak wajib diisi.');
+  const used = tab_(SH_TM, TM_HEAD).filter(x => em(x.email) === e && x.status !== 'Ditolak').reduce((a, x) => a + num_(x.nilai), 0);
+  if (used > n) throw new Error('Nilai kontrak lebih kecil dari total termin (' + rpKeu_(used) + ').');
+  const kk = tab_(SH_KK, KK_HEAD).find(x => em(x.email) === e);
+  const rowK = [e, n, kk ? kk.sumber : '', kk ? kk.tahun : '', now_(), oleh];
+  if (kk) putRow_(SH_KK, KK_HEAD, kk._row, rowK); else append_(sheet_(SH_KK, KK_HEAD), rowK);
+  const pr = tab_(SH_PR, PR_HEAD).find(x => em(x.email) === e);
+  const rowP = [e, o.jenis, BENTUK_.indexOf(o.pilih) >= 0 ? o.pilih : '', now_(), oleh];
+  if (pr) putRow_(SH_PR, PR_HEAD, pr._row, rowP); else append_(sheet_(SH_PR, PR_HEAD), rowP);
+}
+
+/* Pendaftaran rekanan beserta jenis dan nilai kontrak. Bentuk kontrak dihitung otomatis. */
+function registerRekanan2(d) {
+  if (JENIS_.indexOf(d.jenis) < 0) throw new Error('Pilih jenis pekerjaan.');
+  if (!(num_(d.nilai) > 0)) throw new Error('Nilai kontrak wajib diisi.');
+  return withLock_(() => {
+    const msg = registerRekanan(d);   // validasi lama, termasuk menolak email yang sudah terdaftar
+    tulisProfil_(d.email, { jenis: d.jenis, nilai: d.nilai, pilih: '' }, 'pendaftaran');
+    terapkanAturan_(d.email);
+    return msg;
+  });
+}
+function profilAdmin(t) { admin(t); return { profil: profilMap_(), aturan: aturanMap_() }; }
+function saveProfil(t, o) {
+  const adm = admin(t).user, r = getR(o.email);
+  return withLock_(() => { tulisProfil_(r.email, o, adm); terapkanAturan_(r.email); return 'Data kontrak tersimpan, syarat disesuaikan.'; });
+}
+function saveAturan(t, o) {
+  admin(t);
+  if (!rows(SH.S).some(x => String(x.id) === String(o.syaratId))) throw new Error('Syarat tidak ditemukan.');
+  const j = JENIS_.indexOf(o.jenis) >= 0 ? o.jenis : '', b = BENTUK_.indexOf(o.bentuk) >= 0 ? o.bentuk : '';
+  return withLock_(() => {
+    const cur = tab_(SH_AT, AT_HEAD).find(x => String(x.syaratId) === String(o.syaratId));
+    if (cur) putRow_(SH_AT, AT_HEAD, cur._row, [o.syaratId, j, b]); else append_(sheet_(SH_AT, AT_HEAD), [o.syaratId, j, b]);
+    terapkanAturan_();
+    return 'Aturan syarat tersimpan.';
+  });
+}
+function sinkronEmailProfil(t, lama, baru) {
+  admin(t); getR(baru);
+  const p = tab_(SH_PR, PR_HEAD).find(x => em(x.email) === em(lama));
+  if (p) putRow_(SH_PR, PR_HEAD, p._row, [em(baru), p.jenis, p.pilihanBentuk, p.diubah, p.oleh]);
+  return 'ok';
+}

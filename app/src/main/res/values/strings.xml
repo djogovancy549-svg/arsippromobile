@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">ARSIP-MAPRO</string>
+    <string name="app_subtitle">Portal Rekanan · Arsip Management Proyek</string>
+    <string name="login_title">Masuk Portal Rekanan</string>
+    <string name="login_subtitle">Gunakan email dan token 6 digit terdaftar Anda untuk memantau kelengkapan dokumen &amp; notifikasi.</string>
+    <string name="label_email">Email Terdaftar</string>
+    <string name="label_token">Token Akses (6 Digit)</string>
+    <string name="btn_login">Masuk dengan Token</string>
+    <string name="btn_resend_token">Kirim Ulang Token</string>
+    <string name="btn_request_ext">Perpanjang 14 Hari</string>
+    <string name="btn_register">Ajukan Pendaftaran Rekanan</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_docs">Dokumen</string>
+    <string name="nav_disbursement">Pencairan</string>
+    <string name="nav_notifications">Notifikasi</string>
+    <string name="nav_profile">Profil</string>
+    <string name="notif_channel_id">arsip_mapro_alerts</string>
+    <string name="notif_channel_name">Notifikasi ARSIP-MAPRO</string>
+    <string name="notif_channel_desc">Peringatan dokumen belum diunggah, revisi admin, dan status SP2D</string>
+</resources>
