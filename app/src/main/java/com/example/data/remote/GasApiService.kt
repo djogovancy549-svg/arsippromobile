@@ -219,16 +219,50 @@ class GasApiService {
             .url(url)
             .post(jsonBody.toRequestBody(jsonMediaType))
             .header("Accept", "application/json")
+            .header("User-Agent", "ARSIP-MAPRO-Android/1.0")
             .build()
 
         return try {
             client.newCall(request).execute().use { response ->
+                val finalHost = response.request.url.host
                 val body = response.body?.string().orEmpty()
+                if (finalHost.contains("accounts.google.com", ignoreCase = true)) {
+                    throw GasApiException(
+                        "Akses Web App Apps Script masih terkunci. Di Apps Script, atur 'Yang memiliki akses' (Who has access) ke 'Siapa saja' (Anyone) lalu Deploy versi baru."
+                    )
+                }
                 if (!response.isSuccessful) {
                     throw GasApiException("Server mengembalikan kode HTTP ${response.code}.")
                 }
                 if (body.trimStart().startsWith("<")) {
-                    throw GasApiException("Server mengembalikan HTML, pastikan webhook sudah memiliki doPost(e) dan ter-deploy sebagai versi terbaru.")
+                    val lower = body.lowercase()
+                    when {
+                        lower.contains("dopost") ||
+                            lower.contains("script function not found") ||
+                            lower.contains("fungsi skrip tidak ditemukan") -> {
+                            throw GasApiException(
+                                "Fungsi doPost(e) belum ada atau belum di-deploy sebagai Versi Baru di Google Apps Script."
+                            )
+                        }
+                        lower.contains("accounts.google.com") || lower.contains("sign in") -> {
+                            throw GasApiException(
+                                "Web App Apps Script meminta login Google. Pastikan 'Yang memiliki akses' diatur ke 'Siapa saja' (Anyone)."
+                            )
+                        }
+                        else -> {
+                            val snippet = body
+                                .replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
+                                .replace(Regex("<script[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
+                                .replace(Regex("<[^>]+>"), " ")
+                                .replace(Regex("\\s+"), " ")
+                                .trim()
+                                .take(140)
+                            throw GasApiException(
+                                if (snippet.isNotBlank()) "Server mengirim HTML: $snippet"
+                                else "Server mengembalikan HTML, pastikan doPost(e) sudah ter-deploy sebagai versi terbaru."
+                            )
+                        }
+                    }
                 }
                 body
             }

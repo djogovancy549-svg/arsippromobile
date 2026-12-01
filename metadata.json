@@ -2,5 +2,7 @@
   "name": "ARSIP-MAPRO",
   "description": "Portal Rekanan ARSIP-MAPRO untuk masuk dengan token terdaftar, memantau kelengkapan dokumen yang belum diunggah, menerima notifikasi admin, mengatur profil rekanan, serta mengakses rencana pencairan dan SP2D.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
