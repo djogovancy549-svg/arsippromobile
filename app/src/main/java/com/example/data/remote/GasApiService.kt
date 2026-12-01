@@ -43,31 +43,20 @@ class GasApiService {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun ping(serverUrl: String): Boolean = withContext(Dispatchers.IO) {
-        val cleanUrl = validateUrl(serverUrl)
-        val payload = JSONObject().apply {
-            put("action", "ping")
-        }
-        val bodyStr = executePost(cleanUrl, payload.toString())
-        val json = parseEnvelope(bodyStr)
-        json.optBoolean("ok", false)
-    }
-
-    suspend fun loginRekanan(serverUrl: String, email: String, token: String): LoginResult {
-        val raw = callAction(serverUrl, "loginRekanan", listOf(email.trim(), token.trim()))
+    suspend fun loginRekanan(email: String, token: String): LoginResult {
+        val raw = callAction("loginRekanan", listOf(email.trim(), token.trim()))
         return decode(raw, LoginResult::class.java)
     }
 
-    suspend fun resendToken(serverUrl: String, email: String): String {
-        return callActionString(serverUrl, "resendToken", listOf(email.trim()))
+    suspend fun resendToken(email: String): String {
+        return callActionString("resendToken", listOf(email.trim()))
     }
 
-    suspend fun requestPerpanjang(serverUrl: String, email: String, token: String): String {
-        return callActionString(serverUrl, "requestPerpanjang", listOf(email.trim(), token.trim()))
+    suspend fun requestPerpanjang(email: String, token: String): String {
+        return callActionString("requestPerpanjang", listOf(email.trim(), token.trim()))
     }
 
     suspend fun registerRekanan(
-        serverUrl: String,
         nama: String,
         noKontrak: String,
         email: String,
@@ -89,40 +78,39 @@ class GasApiService {
             "jenis" to jenis.trim(),
             "nilai" to nilai.trim()
         )
-        return callActionString(serverUrl, "registerRekanan2", listOf(payload))
+        return callActionString("registerRekanan2", listOf(payload))
     }
 
-    suspend fun logout(serverUrl: String, sessionToken: String) {
-        runCatching { callActionString(serverUrl, "logout", listOf(sessionToken)) }
+    suspend fun logout(sessionToken: String) {
+        runCatching { callActionString("logout", listOf(sessionToken)) }
     }
 
-    suspend fun getMyData(serverUrl: String, sessionToken: String): MyDataResponse {
-        val raw = callAction(serverUrl, "getMyData", listOf(sessionToken))
+    suspend fun getMyData(sessionToken: String): MyDataResponse {
+        val raw = callAction("getMyData", listOf(sessionToken))
         return decode(raw, MyDataResponse::class.java)
     }
 
-    suspend fun getMyNotes(serverUrl: String, sessionToken: String): List<NoteItem> {
-        val raw = callAction(serverUrl, "getMyNotes", listOf(sessionToken))
+    suspend fun getMyNotes(sessionToken: String): List<NoteItem> {
+        val raw = callAction("getMyNotes", listOf(sessionToken))
         return decodeList(raw, NoteItem::class.java)
     }
 
-    suspend fun getMyChecklist(serverUrl: String, sessionToken: String): ChecklistResponse {
-        val raw = callAction(serverUrl, "getMyChecklist", listOf(sessionToken))
+    suspend fun getMyChecklist(sessionToken: String): ChecklistResponse {
+        val raw = callAction("getMyChecklist", listOf(sessionToken))
         return decode(raw, ChecklistResponse::class.java)
     }
 
-    suspend fun getMyReuploads(serverUrl: String, sessionToken: String): List<ReuploadItem> {
-        val raw = callAction(serverUrl, "getMyReuploads", listOf(sessionToken))
+    suspend fun getMyReuploads(sessionToken: String): List<ReuploadItem> {
+        val raw = callAction("getMyReuploads", listOf(sessionToken))
         return decodeList(raw, ReuploadItem::class.java)
     }
 
-    suspend fun getMyBA(serverUrl: String, sessionToken: String): List<BeritaAcaraItem> {
-        val raw = callAction(serverUrl, "getMyBA", listOf(sessionToken))
+    suspend fun getMyBA(sessionToken: String): List<BeritaAcaraItem> {
+        val raw = callAction("getMyBA", listOf(sessionToken))
         return decodeList(raw, BeritaAcaraItem::class.java)
     }
 
     suspend fun uploadDoc(
-        serverUrl: String,
         sessionToken: String,
         syaratId: String,
         fileName: String,
@@ -130,28 +118,25 @@ class GasApiService {
         base64Content: String
     ): String {
         return callActionString(
-            serverUrl,
             "uploadDoc",
             listOf(sessionToken, syaratId, fileName, mimeType, base64Content)
         )
     }
 
     suspend fun requestReupload(
-        serverUrl: String,
         sessionToken: String,
         syaratId: String,
         alasan: String
     ): String {
-        return callActionString(serverUrl, "requestReupload", listOf(sessionToken, syaratId, alasan))
+        return callActionString("requestReupload", listOf(sessionToken, syaratId, alasan))
     }
 
-    suspend fun getPencairanSaya(serverUrl: String, sessionToken: String): PencairanResponse {
-        val raw = callAction(serverUrl, "pencairanSaya", listOf(sessionToken))
+    suspend fun getPencairanSaya(sessionToken: String): PencairanResponse {
+        val raw = callAction("pencairanSaya", listOf(sessionToken))
         return decode(raw, PencairanResponse::class.java)
     }
 
     suspend fun simpanRencana(
-        serverUrl: String,
         sessionToken: String,
         id: String?,
         jenis: String,
@@ -164,43 +149,40 @@ class GasApiService {
             put("tanggal", tanggal)
             put("uraian", uraian)
         }
-        return callActionString(serverUrl, "simpanRencana", listOf(sessionToken, payload))
+        return callActionString("simpanRencana", listOf(sessionToken, payload))
     }
 
-    suspend fun hapusRencana(serverUrl: String, sessionToken: String, id: String): String {
-        return callActionString(serverUrl, "hapusRencana", listOf(sessionToken, id))
+    suspend fun hapusRencana(sessionToken: String, id: String): String {
+        return callActionString("hapusRencana", listOf(sessionToken, id))
     }
 
-    suspend fun getStatusSP2D(serverUrl: String, sessionToken: String): Sp2dStatusResponse {
-        val raw = callAction(serverUrl, "statusSP2D", listOf(sessionToken))
+    suspend fun getStatusSP2D(sessionToken: String): Sp2dStatusResponse {
+        val raw = callAction("statusSP2D", listOf(sessionToken))
         return decode(raw, Sp2dStatusResponse::class.java)
     }
 
     suspend fun downloadSP2D(
-        serverUrl: String,
         sessionToken: String,
         terminId: String
     ): Sp2dDownloadResponse {
-        val raw = callAction(serverUrl, "downloadSP2D", listOf(sessionToken, terminId))
+        val raw = callAction("downloadSP2D", listOf(sessionToken, terminId))
         return decode(raw, Sp2dDownloadResponse::class.java)
     }
 
-    suspend fun getStatusCeklistRek(serverUrl: String, sessionToken: String): CeklistRekStatus {
-        val raw = callAction(serverUrl, "statusCeklistRek", listOf(sessionToken))
+    suspend fun getStatusCeklistRek(sessionToken: String): CeklistRekStatus {
+        val raw = callAction("statusCeklistRek", listOf(sessionToken))
         return decode(raw, CeklistRekStatus::class.java)
     }
 
     private suspend fun callAction(
-        serverUrl: String,
         action: String,
         args: List<Any?>
     ): Any? = withContext(Dispatchers.IO) {
-        val cleanUrl = validateUrl(serverUrl)
         val payload = JSONObject().apply {
             put("action", action)
             put("args", JSONArray(args.map { toJsonValue(it) }))
         }
-        val responseBody = executePost(cleanUrl, payload.toString())
+        val responseBody = executePost(WEBHOOK_URL, payload.toString())
         val envelope = parseEnvelope(responseBody)
         if (!envelope.optBoolean("ok", false)) {
             val errMsg = envelope.optString("error", "Permintaan ke server gagal.")
@@ -212,11 +194,10 @@ class GasApiService {
     }
 
     private suspend fun callActionString(
-        serverUrl: String,
         action: String,
         args: List<Any?>
     ): String {
-        val data = callAction(serverUrl, action, args)
+        val data = callAction(action, args)
         return data?.toString()?.takeIf { it != "null" } ?: "Berhasil."
     }
 
@@ -233,17 +214,6 @@ class GasApiService {
         }
     }
 
-    private fun validateUrl(url: String): String {
-        val trimmed = url.trim()
-        if (trimmed.isBlank()) {
-            throw GasApiException("URL Server Google Apps Script belum diatur. Silakan atur melalui tombol Server Apps Script.")
-        }
-        if (!trimmed.startsWith("https://")) {
-            throw GasApiException("URL Server harus diawali https:// (URL Web App /exec).")
-        }
-        return trimmed
-    }
-
     private fun executePost(url: String, jsonBody: String): String {
         val request = Request.Builder()
             .url(url)
@@ -255,10 +225,10 @@ class GasApiService {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    throw GasApiException("Server mengembalikan kode HTTP ${response.code}. Pastikan Web App di-deploy dengan akses 'Anyone'.")
+                    throw GasApiException("Server mengembalikan kode HTTP ${response.code}.")
                 }
                 if (body.trimStart().startsWith("<")) {
-                    throw GasApiException("Server mengirim halaman HTML, bukan JSON. Pastikan fungsi doPost(e) sudah terpasang dan di-deploy versi baru.")
+                    throw GasApiException("Server mengembalikan HTML, pastikan webhook sudah memiliki doPost(e) dan ter-deploy sebagai versi terbaru.")
                 }
                 body
             }
@@ -273,7 +243,7 @@ class GasApiService {
         return try {
             JSONObject(body)
         } catch (_: Exception) {
-            throw GasApiException("Respons server tidak valid (bukan format JSON).")
+            throw GasApiException("Respons server tidak valid.")
         }
     }
 
@@ -298,27 +268,7 @@ class GasApiService {
     }
 
     companion object {
-        const val GAS_DOPOST_BRIDGE: String = """function doPost(e) {
-  const out = o => ContentService.createTextOutput(JSON.stringify(o))
-    .setMimeType(ContentService.MimeType.JSON);
-  try {
-    const req = JSON.parse((e.postData && e.postData.contents) || '{}');
-    if (req.action === 'ping') return out({ ok: true, data: 'pong' });
-    const allow = {
-      loginRekanan: 1, resendToken: 1, requestPerpanjang: 1,
-      registerRekanan2: 1, logout: 1, getMyData: 1, getMyNotes: 1,
-      getMyChecklist: 1, getMyReuploads: 1, getMyBA: 1,
-      uploadDoc: 1, requestReupload: 1, pencairanSaya: 1,
-      simpanRencana: 1, hapusRencana: 1, statusSP2D: 1,
-      downloadSP2D: 1, statusCeklistRek: 1
-    };
-    if (!allow[req.action]) throw new Error('Aksi tidak diizinkan.');
-    const fn = globalThis[req.action];
-    const data = fn.apply(null, req.args || []);
-    return out({ ok: true, data: data });
-  } catch (err) {
-    return out({ ok: false, error: err.message || String(err) });
-  }
-}"""
+        const val WEBHOOK_URL =
+            "https://script.google.com/macros/s/AKfycbx9UKlwFtUr-po2juOCj6gWme3UHd-Ru9cORwopRUnqcsL2F4S16Z-cKwo-f_Gbu4Xd/exec"
     }
 }

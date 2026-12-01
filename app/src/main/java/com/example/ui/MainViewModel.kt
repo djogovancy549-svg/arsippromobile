@@ -35,9 +35,6 @@ import kotlinx.coroutines.launch
 data class MainUiState(
     val isLoading: Boolean = false,
     val isSyncing: Boolean = false,
-    val isTestingConnection: Boolean = false,
-    val connectionTestMessage: String? = null,
-    val connectionTestSuccess: Boolean? = null,
     val checklistRows: List<DocumentChecklistRow> = emptyList(),
     val notes: List<NoteItem> = emptyList(),
     val beritaAcara: List<BeritaAcaraItem> = emptyList(),
@@ -130,7 +127,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(checklistRows = cachedRows) }
             }
             val session = repository.sessionFlow.first()
-            if (session.isLoggedIn && session.serverUrl.isNotBlank()) {
+            if (session.isLoggedIn) {
                 refreshDashboard(getApplication(), silent = true)
             }
         }
@@ -138,57 +135,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null, isFeedbackError = false) }
-    }
-
-    fun clearConnectionTest() {
-        _uiState.update { it.copy(connectionTestMessage = null, connectionTestSuccess = null) }
-    }
-
-    fun saveServerUrl(url: String, testFirst: Boolean = true) {
-        viewModelScope.launch {
-            val trimmed = url.trim()
-            if (trimmed.isBlank()) {
-                _uiState.update {
-                    it.copy(
-                        connectionTestMessage = "Masukkan URL Web App Apps Script terlebih dahulu.",
-                        connectionTestSuccess = false
-                    )
-                }
-                return@launch
-            }
-            if (!testFirst) {
-                repository.saveServerUrl(trimmed)
-                _uiState.update {
-                    it.copy(
-                        connectionTestMessage = "URL server disimpan.",
-                        connectionTestSuccess = true
-                    )
-                }
-                return@launch
-            }
-            _uiState.update { it.copy(isTestingConnection = true, connectionTestMessage = null) }
-            runCatching {
-                val ok = repository.testConnection(trimmed)
-                if (!ok) error("Server tidak mengembalikan status aktif.")
-                repository.saveServerUrl(trimmed)
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(
-                        isTestingConnection = false,
-                        connectionTestSuccess = true,
-                        connectionTestMessage = "Terhubung ke server ARSIP-MAPRO & URL disimpan."
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isTestingConnection = false,
-                        connectionTestSuccess = false,
-                        connectionTestMessage = err.message ?: "Gagal menghubungi server."
-                    )
-                }
-            }
-        }
     }
 
     fun loginWithToken(email: String, token: String) {

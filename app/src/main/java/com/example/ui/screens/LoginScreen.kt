@@ -17,17 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -49,7 +47,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,20 +69,14 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.BannerSlide
 import com.example.ui.components.BannerCarousel
-import com.example.ui.components.ServerConfigBottomSheet
 import com.example.ui.components.formatRupiah
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalArsipColors
-import com.example.ui.theme.SkyCyan
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
-    serverUrl: String,
     isLoading: Boolean,
-    isTestingConnection: Boolean,
-    connectionTestMessage: String?,
-    connectionTestSuccess: Boolean?,
     slides: List<BannerSlide>,
     onLogin: (email: String, token: String) -> Unit,
     onResendToken: (email: String) -> Unit,
@@ -102,13 +92,10 @@ fun LoginScreen(
         jenis: String,
         nilai: String,
         onSuccess: () -> Unit
-    ) -> Unit,
-    onSaveServerUrl: (String) -> Unit,
-    onClearConnectionTest: () -> Unit
+    ) -> Unit
 ) {
     val colors = LocalArsipColors.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Masuk, 1 = Daftar
-    var showServerSheet by remember { mutableStateOf(false) }
 
     // Login fields
     var loginEmail by rememberSaveable { mutableStateOf("") }
@@ -126,8 +113,6 @@ fun LoginScreen(
     var regJenis by rememberSaveable { mutableStateOf("Jasa Konstruksi") }
     var regNilai by rememberSaveable { mutableStateOf("") }
     var jenisExpanded by remember { mutableStateOf(false) }
-
-    val serverConnected = serverUrl.isNotBlank()
 
     Box(
         modifier = Modifier
@@ -153,7 +138,7 @@ fun LoginScreen(
                 modifier = Modifier.widthIn(max = 600.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header Brand + Server Status Chip
+                // Header Brand
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -186,41 +171,32 @@ fun LoginScreen(
                     }
 
                     Surface(
-                        onClick = {
-                            onClearConnectionTest()
-                            showServerSheet = true
-                        },
-                        color = if (serverConnected) colors.verifiedContainer else colors.warningContainer,
+                        color = colors.verifiedContainer,
                         shape = RoundedCornerShape(99.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (serverConnected) colors.verified.copy(alpha = 0.5f)
-                            else colors.warning.copy(alpha = 0.5f)
-                        ),
-                        modifier = Modifier.testTag("server_config_chip")
+                        border = BorderStroke(1.dp, colors.verified.copy(alpha = 0.45f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = if (serverConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                                contentDescription = "Atur server",
-                                tint = if (serverConnected) colors.verified else colors.warning,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = colors.verified,
+                                modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = if (serverConnected) "Server Terhubung" else "Atur Server",
+                                text = "Rekanan",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (serverConnected) colors.verified else colors.warning,
+                                color = colors.verified,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
 
-                // 5-Image Slide Banner on Login as decorative & informative showcase
+                // 5-Image Slide Banner
                 BannerCarousel(slides = slides)
 
                 // Main Auth Card
@@ -309,34 +285,8 @@ fun LoginScreen(
                                     .testTag("login_token_input")
                             )
 
-                            if (!serverConnected) {
-                                Surface(
-                                    color = colors.warningContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, colors.warning.copy(alpha = 0.45f)),
-                                    onClick = {
-                                        onClearConnectionTest()
-                                        showServerSheet = true
-                                    }
-                                ) {
-                                    Text(
-                                        text = "URL Web App Apps Script belum diatur. Ketuk di sini untuk menghubungkan ke backend ARSIP-MAPRO Anda.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.warning,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            }
-
                             Button(
-                                onClick = {
-                                    if (!serverConnected) {
-                                        onClearConnectionTest()
-                                        showServerSheet = true
-                                    } else {
-                                        onLogin(loginEmail, loginToken)
-                                    }
-                                },
+                                onClick = { onLogin(loginEmail, loginToken) },
                                 enabled = !isLoading,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -362,7 +312,7 @@ fun LoginScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = { onResendToken(loginEmail) },
-                                    enabled = !isLoading && serverConnected,
+                                    enabled = !isLoading,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -379,7 +329,7 @@ fun LoginScreen(
 
                                 OutlinedButton(
                                     onClick = { onRequestExtension(loginEmail, loginToken) },
-                                    enabled = !isLoading && serverConnected,
+                                    enabled = !isLoading,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -529,7 +479,7 @@ fun LoginScreen(
                                         selectedTab = 0
                                     }
                                 },
-                                enabled = !isLoading && serverConnected,
+                                enabled = !isLoading,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
@@ -540,31 +490,7 @@ fun LoginScreen(
                         }
                     }
                 }
-
-                TextButton(
-                    onClick = {
-                        onClearConnectionTest()
-                        showServerSheet = true
-                    },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text(
-                        text = "Konfigurasi Server Apps Script & Panduan Integrasi",
-                        color = SkyCyan
-                    )
-                }
             }
         }
-    }
-
-    if (showServerSheet) {
-        ServerConfigBottomSheet(
-            currentUrl = serverUrl,
-            isTesting = isTestingConnection,
-            testMessage = connectionTestMessage,
-            testSuccess = connectionTestSuccess,
-            onSaveAndTest = onSaveServerUrl,
-            onDismiss = { showServerSheet = false }
-        )
     }
 }

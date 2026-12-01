@@ -120,7 +120,7 @@ fun BannerCarousel(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 20.dp, end = 64.dp, top = 18.dp, bottom = 34.dp),
+                            .padding(start = 20.dp, end = 24.dp, top = 22.dp, bottom = 36.dp),
                         verticalArrangement = Arrangement.Center
                     ) {
                         Surface(
@@ -140,11 +140,11 @@ fun BannerCarousel(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
                             text = slide.title,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,

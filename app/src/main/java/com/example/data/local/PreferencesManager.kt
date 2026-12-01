@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "arsip_mapro_prefs")
 
 data class UserSessionPrefs(
-    val serverUrl: String = "",
     val sessionToken: String = "",
     val userEmail: String = "",
     val companyName: String = "",
@@ -33,7 +32,6 @@ data class UserSessionPrefs(
 class PreferencesManager(private val context: Context) {
 
     private object Keys {
-        val SERVER_URL = stringPreferencesKey("server_url")
         val SESSION_TOKEN = stringPreferencesKey("session_token")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val COMPANY_NAME = stringPreferencesKey("company_name")
@@ -59,7 +57,6 @@ class PreferencesManager(private val context: Context) {
         val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name
         val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK)
         UserSessionPrefs(
-            serverUrl = prefs[Keys.SERVER_URL].orEmpty(),
             sessionToken = prefs[Keys.SESSION_TOKEN].orEmpty(),
             userEmail = prefs[Keys.USER_EMAIL].orEmpty(),
             companyName = prefs[Keys.COMPANY_NAME].orEmpty(),
@@ -85,10 +82,6 @@ class PreferencesManager(private val context: Context) {
             spmkNumber = prefs[Keys.SPMK_NUMBER].orEmpty(),
             avatarUri = prefs[Keys.AVATAR_URI].orEmpty()
         )
-    }
-
-    suspend fun saveServerUrl(url: String) {
-        context.dataStore.edit { it[Keys.SERVER_URL] = url.trim() }
     }
 
     suspend fun saveLoginSession(

@@ -203,18 +203,12 @@ fun ArsipMaproApp(viewModel: MainViewModel = viewModel()) {
             ) { innerPadding ->
                 Box(modifier = Modifier.padding(innerPadding)) {
                     LoginScreen(
-                        serverUrl = session.serverUrl,
                         isLoading = uiState.isLoading,
-                        isTestingConnection = uiState.isTestingConnection,
-                        connectionTestMessage = uiState.connectionTestMessage,
-                        connectionTestSuccess = uiState.connectionTestSuccess,
                         slides = viewModel.bannerSlides,
                         onLogin = viewModel::loginWithToken,
                         onResendToken = viewModel::resendToken,
                         onRequestExtension = viewModel::requestPerpanjang,
-                        onRegister = viewModel::registerRekanan,
-                        onSaveServerUrl = { url -> viewModel.saveServerUrl(url, testFirst = true) },
-                        onClearConnectionTest = viewModel::clearConnectionTest
+                        onRegister = viewModel::registerRekanan
                     )
                 }
             }
@@ -463,13 +457,10 @@ fun ArsipMaproApp(viewModel: MainViewModel = viewModel()) {
                             ProfileScreen(
                                 session = session,
                                 profile = profile,
-                                uiState = uiState,
                                 onSaveProfile = viewModel::saveProfile,
                                 onSaveAvatarUri = viewModel::saveAvatarUri,
                                 onSaveThemeMode = viewModel::saveThemeMode,
                                 onSaveNotificationPrefs = viewModel::saveNotificationPrefs,
-                                onSaveServerUrl = { url -> viewModel.saveServerUrl(url, testFirst = true) },
-                                onClearConnectionTest = viewModel::clearConnectionTest,
                                 onLogout = viewModel::logout,
                                 onShowMessage = viewModel::showError
                             )

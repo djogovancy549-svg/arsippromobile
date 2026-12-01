@@ -94,17 +94,8 @@ class ArsipRepository(
             }
         }
 
-    suspend fun testConnection(url: String): Boolean {
-        return api.ping(url)
-    }
-
-    suspend fun saveServerUrl(url: String) {
-        prefs.saveServerUrl(url)
-    }
-
     suspend fun loginWithToken(email: String, token: String): LoginResult {
-        val session = prefs.sessionFlow.first()
-        val result = api.loginRekanan(session.serverUrl, email, token)
+        val result = api.loginRekanan(email, token)
         prefs.saveLoginSession(
             token = result.token,
             email = email,
@@ -116,13 +107,11 @@ class ArsipRepository(
     }
 
     suspend fun resendToken(email: String): String {
-        val session = prefs.sessionFlow.first()
-        return api.resendToken(session.serverUrl, email)
+        return api.resendToken(email)
     }
 
     suspend fun requestPerpanjang(email: String, token: String): String {
-        val session = prefs.sessionFlow.first()
-        return api.requestPerpanjang(session.serverUrl, email, token)
+        return api.requestPerpanjang(email, token)
     }
 
     suspend fun registerRekanan(
@@ -136,9 +125,7 @@ class ArsipRepository(
         jenis: String,
         nilai: String
     ): String {
-        val session = prefs.sessionFlow.first()
         return api.registerRekanan(
-            serverUrl = session.serverUrl,
             nama = nama,
             noKontrak = noKontrak,
             email = email,
@@ -153,8 +140,8 @@ class ArsipRepository(
 
     suspend fun logout() {
         val session = prefs.sessionFlow.first()
-        if (session.serverUrl.isNotBlank() && session.sessionToken.isNotBlank()) {
-            api.logout(session.serverUrl, session.sessionToken)
+        if (session.sessionToken.isNotBlank()) {
+            api.logout(session.sessionToken)
         }
         prefs.clearSession()
         dao.clearDocs()
@@ -164,17 +151,16 @@ class ArsipRepository(
 
     suspend fun syncDashboard(): DashboardBundle = coroutineScope {
         val session = prefs.sessionFlow.first()
-        val url = session.serverUrl
         val token = session.sessionToken
 
-        val myDataDeferred = async { api.getMyData(url, token) }
-        val checklistDeferred = async { runCatching { api.getMyChecklist(url, token) }.getOrDefault(ChecklistResponse()) }
-        val reuploadDeferred = async { runCatching { api.getMyReuploads(url, token) }.getOrDefault(emptyList()) }
-        val notesDeferred = async { runCatching { api.getMyNotes(url, token) }.getOrDefault(emptyList()) }
-        val baDeferred = async { runCatching { api.getMyBA(url, token) }.getOrDefault(emptyList()) }
-        val pencairanDeferred = async { runCatching { api.getPencairanSaya(url, token) }.getOrDefault(PencairanResponse()) }
-        val sp2dDeferred = async { runCatching { api.getStatusSP2D(url, token) }.getOrDefault(Sp2dStatusResponse()) }
-        val ceklistRekDeferred = async { runCatching { api.getStatusCeklistRek(url, token) }.getOrDefault(CeklistRekStatus()) }
+        val myDataDeferred = async { api.getMyData(token) }
+        val checklistDeferred = async { runCatching { api.getMyChecklist(token) }.getOrDefault(ChecklistResponse()) }
+        val reuploadDeferred = async { runCatching { api.getMyReuploads(token) }.getOrDefault(emptyList()) }
+        val notesDeferred = async { runCatching { api.getMyNotes(token) }.getOrDefault(emptyList()) }
+        val baDeferred = async { runCatching { api.getMyBA(token) }.getOrDefault(emptyList()) }
+        val pencairanDeferred = async { runCatching { api.getPencairanSaya(token) }.getOrDefault(PencairanResponse()) }
+        val sp2dDeferred = async { runCatching { api.getStatusSP2D(token) }.getOrDefault(Sp2dStatusResponse()) }
+        val ceklistRekDeferred = async { runCatching { api.getStatusCeklistRek(token) }.getOrDefault(CeklistRekStatus()) }
 
         val myData = myDataDeferred.await()
         val checklist = checklistDeferred.await()
@@ -256,7 +242,6 @@ class ArsipRepository(
     ): String {
         val session = prefs.sessionFlow.first()
         return api.uploadDoc(
-            serverUrl = session.serverUrl,
             sessionToken = session.sessionToken,
             syaratId = syaratId,
             fileName = fileName,
@@ -267,7 +252,7 @@ class ArsipRepository(
 
     suspend fun requestReupload(syaratId: String, alasan: String): String {
         val session = prefs.sessionFlow.first()
-        return api.requestReupload(session.serverUrl, session.sessionToken, syaratId, alasan)
+        return api.requestReupload(session.sessionToken, syaratId, alasan)
     }
 
     suspend fun savePencairanPlan(
@@ -277,17 +262,17 @@ class ArsipRepository(
         uraian: String
     ): String {
         val session = prefs.sessionFlow.first()
-        return api.simpanRencana(session.serverUrl, session.sessionToken, id, jenis, tanggal, uraian)
+        return api.simpanRencana(session.sessionToken, id, jenis, tanggal, uraian)
     }
 
     suspend fun deletePencairanPlan(id: String): String {
         val session = prefs.sessionFlow.first()
-        return api.hapusRencana(session.serverUrl, session.sessionToken, id)
+        return api.hapusRencana(session.sessionToken, id)
     }
 
     suspend fun downloadSp2d(terminId: String): Sp2dDownloadResponse {
         val session = prefs.sessionFlow.first()
-        return api.downloadSP2D(session.serverUrl, session.sessionToken, terminId)
+        return api.downloadSP2D(session.sessionToken, terminId)
     }
 
     suspend fun markNotificationRead(id: String) {

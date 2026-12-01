@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -68,9 +67,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.UserSessionPrefs
 import com.example.data.model.PartnerProfile
-import com.example.ui.MainUiState
 import com.example.ui.components.LogoutSecurityDialog
-import com.example.ui.components.ServerConfigBottomSheet
 import com.example.ui.components.openWhatsApp
 import com.example.ui.theme.LocalArsipColors
 import com.example.ui.theme.ThemeMode
@@ -81,13 +78,10 @@ import com.example.util.NotificationHelper
 fun ProfileScreen(
     session: UserSessionPrefs,
     profile: PartnerProfile,
-    uiState: MainUiState,
     onSaveProfile: (PartnerProfile) -> Unit,
     onSaveAvatarUri: (String) -> Unit,
     onSaveThemeMode: (ThemeMode) -> Unit,
     onSaveNotificationPrefs: (missing: Boolean, notes: Boolean, token: Boolean) -> Unit,
-    onSaveServerUrl: (String) -> Unit,
-    onClearConnectionTest: () -> Unit,
     onLogout: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -95,7 +89,6 @@ fun ProfileScreen(
     val colors = LocalArsipColors.current
 
     var showEditSheet by remember { mutableStateOf(false) }
-    var showServerSheet by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -388,23 +381,9 @@ fun ProfileScreen(
             }
         }
 
-        // Server & Support Actions
+        // Support & Logout Actions
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        onClearConnectionTest()
-                        showServerSheet = true
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Pengaturan Server Apps Script")
-                }
-
                 if (session.adminWa.isNotBlank()) {
                     OutlinedButton(
                         onClick = {
@@ -450,17 +429,6 @@ fun ProfileScreen(
                 showEditSheet = false
             },
             onDismiss = { showEditSheet = false }
-        )
-    }
-
-    if (showServerSheet) {
-        ServerConfigBottomSheet(
-            currentUrl = session.serverUrl,
-            isTesting = uiState.isTestingConnection,
-            testMessage = uiState.connectionTestMessage,
-            testSuccess = uiState.connectionTestSuccess,
-            onSaveAndTest = onSaveServerUrl,
-            onDismiss = { showServerSheet = false }
         )
     }
 
