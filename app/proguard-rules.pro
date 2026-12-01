@@ -16,6 +16,6 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Moshi data models for reflection serialization
+-keep class com.example.data.model.** { *; }
+-keepclassmembers class com.example.data.model.** { *; }

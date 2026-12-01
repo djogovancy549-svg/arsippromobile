@@ -1,9 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.DrawableRes
-import com.squareup.moshi.JsonClass
 
-@JsonClass(generateAdapter = true)
 data class LoginResult(
     val token: String = "",
     val role: String = "rekanan",
@@ -12,7 +10,6 @@ data class LoginResult(
     val berlaku: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class SyaratItem(
     val id: String = "",
     val tahap: String = "Umum",
@@ -24,7 +21,6 @@ data class SyaratItem(
             wajib.toString().equals("Ya", ignoreCase = true)
 }
 
-@JsonClass(generateAdapter = true)
 data class SubSyaratItem(
     val id: String = "",
     val syaratId: String = "",
@@ -32,7 +28,6 @@ data class SubSyaratItem(
     val urut: Int = 0
 )
 
-@JsonClass(generateAdapter = true)
 data class DocItem(
     val id: String = "",
     val email: String = "",
@@ -45,26 +40,22 @@ data class DocItem(
     val tgl: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class MyDataResponse(
     val syarat: List<SyaratItem> = emptyList(),
     val docs: List<DocItem> = emptyList(),
     val adminWa: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class ChecklistResponse(
     val sub: List<SubSyaratItem> = emptyList(),
     val ck: Map<String, String> = emptyMap()
 )
 
-@JsonClass(generateAdapter = true)
 data class ReuploadItem(
     val syaratId: String = "",
     val status: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class NoteItem(
     val waktu: String = "",
     val dokumen: String = "",
@@ -72,7 +63,6 @@ data class NoteItem(
     val isi: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class BeritaAcaraItem(
     val no: String = "",
     val waktu: String = "",
@@ -90,14 +80,12 @@ data class BeritaAcaraItem(
     val baruHash: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class SyaratKeuItem(
     val id: String = "",
     val nama: String = "",
     val wajib: Boolean = true
 )
 
-@JsonClass(generateAdapter = true)
 data class TerminItem(
     val id: String = "",
     val termin: String = "",
@@ -111,19 +99,16 @@ data class TerminItem(
     val ck: Map<String, String> = emptyMap()
 )
 
-@JsonClass(generateAdapter = true)
 data class PencairanResponse(
     val syarat: List<SyaratKeuItem> = emptyList(),
     val termin: List<TerminItem> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class Sp2dDokInfo(
     val ok: Int = 0,
     val total: Int = 0
 )
 
-@JsonClass(generateAdapter = true)
 data class Sp2dTerminItem(
     val id: String = "",
     val termin: String = "",
@@ -137,21 +122,18 @@ data class Sp2dTerminItem(
     val waktu: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class Sp2dStatusResponse(
     val cekKeu: Boolean = true,
     val dok: Sp2dDokInfo = Sp2dDokInfo(),
     val termin: List<Sp2dTerminItem> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class Sp2dDownloadResponse(
     val nama: String = "",
     val mime: String = "",
     val b64: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class CeklistRekStatus(
     val ok: Int = 0,
     val total: Int = 0,
