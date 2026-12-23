@@ -205,6 +205,10 @@ fun ArsipMaproApp(viewModel: MainViewModel = viewModel()) {
                     LoginScreen(
                         isLoading = uiState.isLoading,
                         slides = viewModel.bannerSlides,
+                        publicRecap = uiState.publicRecap,
+                        isRecapLoading = uiState.isRecapLoading,
+                        recapError = uiState.recapError,
+                        onRefreshRecap = viewModel::refreshPublicRecap,
                         onLogin = viewModel::loginWithToken,
                         onResendToken = viewModel::resendToken,
                         onRequestExtension = viewModel::requestPerpanjang,
@@ -409,6 +413,7 @@ fun ArsipMaproApp(viewModel: MainViewModel = viewModel()) {
                                 notifications = notifications,
                                 slides = viewModel.bannerSlides,
                                 onRefresh = { viewModel.refreshDashboard(context) },
+                                onSwitchPaket = viewModel::switchPaket,
                                 onNavigateToDocuments = { filter ->
                                     docFilterKey = filter
                                     navigateToTab(Routes.DOCUMENTS)
@@ -427,7 +432,9 @@ fun ArsipMaproApp(viewModel: MainViewModel = viewModel()) {
                                 uiState = uiState,
                                 initialFilter = docFilterKey,
                                 onUploadClick = launchUploadPicker,
-                                onRequestReupload = viewModel::requestReupload
+                                onRequestReupload = viewModel::requestReupload,
+                                onOpenChecklistPrint = viewModel::loadChecklistPrintData,
+                                onDismissChecklistPrint = viewModel::clearChecklistPrintData
                             )
                         }
 
@@ -457,6 +464,8 @@ fun ArsipMaproApp(viewModel: MainViewModel = viewModel()) {
                             ProfileScreen(
                                 session = session,
                                 profile = profile,
+                                activePaket = uiState.activePaket,
+                                isSaving = uiState.isLoading,
                                 onSaveProfile = viewModel::saveProfile,
                                 onSaveAvatarUri = viewModel::saveAvatarUri,
                                 onSaveThemeMode = viewModel::saveThemeMode,

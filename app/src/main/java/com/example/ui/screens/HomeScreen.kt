@@ -25,22 +25,29 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +62,7 @@ import com.example.data.local.UserSessionPrefs
 import com.example.data.model.BannerSlide
 import com.example.data.model.DocumentChecklistRow
 import com.example.data.model.DocumentProgressState
+import com.example.data.model.PaketInfo
 import com.example.data.model.PartnerNotification
 import com.example.data.model.PartnerProfile
 import com.example.ui.MainUiState
@@ -65,6 +73,7 @@ import com.example.ui.components.openWhatsApp
 import com.example.ui.theme.LocalArsipColors
 import com.example.ui.theme.SkyCyan
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     session: UserSessionPrefs,
@@ -73,6 +82,7 @@ fun HomeScreen(
     notifications: List<PartnerNotification>,
     slides: List<BannerSlide>,
     onRefresh: () -> Unit,
+    onSwitchPaket: (paketKey: String) -> Unit,
     onNavigateToDocuments: (initialFilter: String) -> Unit,
     onNavigateToNotifications: () -> Unit,
     onNavigateToProfile: () -> Unit,
@@ -81,13 +91,19 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalArsipColors.current
+    var showPaketSheet by remember { mutableStateOf(false) }
     val animatedProgress by animateFloatAsState(
         targetValue = uiState.completionPercent / 100f,
         label = "docProgress"
     )
     val actionRows = uiState.checklistRows.filter { it.needsPartnerAction }
     val recentNotifications = notifications.take(3)
-    val displayCompany = profile.companyName.ifBlank { session.companyName.ifBlank { "Rekanan Terdaftar" } }
+    val activePaket = uiState.activePaket
+    val displayCompany = activePaket?.nama?.takeIf { it.isNotBlank() }
+        ?: profile.companyName.ifBlank { session.companyName.ifBlank { "Rekanan Terdaftar" } }
+    val displayPaketName = activePaket?.paket?.takeIf { it.isNotBlank() } ?: profile.paketName
+    val displayDirektur = activePaket?.direktur?.takeIf { it.isNotBlank() } ?: profile.picName
+    val displayContract = activePaket?.noKontrak?.takeIf { it.isNotBlank() } ?: profile.contractNumber
 
     LazyColumn(
         modifier = Modifier
@@ -99,6 +115,18 @@ fun HomeScreen(
         // 1. 5-Image Slide Banner
         item {
             BannerCarousel(slides = slides)
+        }
+
+        // 1b. Multi-Paket Switcher (PAKET.gs)
+        if (uiState.paketList.isNotEmpty()) {
+            item {
+                PaketSwitcherCard(
+                    paketList = uiState.paketList,
+                    activePaket = activePaket,
+                    isSwitching = uiState.isSwitchingPaket,
+                    onClick = { showPaketSheet = true }
+                )
+            }
         }
 
         // 2. Hero Completion & Contract Status Card
@@ -135,16 +163,29 @@ fun HomeScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = buildString {
-                                        append(session.userEmail)
-                                        if (profile.contractNumber.isNotBlank()) {
-                                            append(" • Kontrak ${profile.contractNumber}")
+                                        if (displayPaketName.isNotBlank()) {
+                                            append(displayPaketName)
+                                        } else {
+                                            append(session.userEmail)
+                                        }
+                                        if (displayContract.isNotBlank()) {
+                                            append(" • Kontrak $displayContract")
                                         }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFC4DBFF),
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (displayDirektur.isNotBlank()) {
+                                    Text(
+                                        text = "Direktur / PIC: $displayDirektur",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF9FB9E8),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
                             if (session.tokenExpiry.isNotBlank()) {
@@ -514,6 +555,216 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showPaketSheet) {
+        ModalBottomSheet(onDismissRequest = { showPaketSheet = false }) {
+            PaketSelectionSheet(
+                paketList = uiState.paketList,
+                activeKey = uiState.activePaketKey,
+                onSelect = { key ->
+                    showPaketSheet = false
+                    onSwitchPaket(key)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaketSwitcherCard(
+    paketList: List<PaketInfo>,
+    activePaket: PaketInfo?,
+    isSwitching: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalArsipColors.current
+    Surface(
+        onClick = onClick,
+        enabled = !isSwitching,
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("paket_switcher_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isSwitching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Inventory2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (paketList.size > 1) {
+                        "Paket Aktif (${paketList.size} paket terdaftar)"
+                    } else {
+                        "Paket Aktif"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = activePaket?.displayTitle ?: "Pilih paket",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val meta = buildString {
+                    if (!activePaket?.noKontrak.isNullOrBlank()) append(activePaket.noKontrak)
+                    if (!activePaket?.direktur.isNullOrBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(activePaket.direktur)
+                    }
+                }
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Surface(
+                color = colors.pendingContainer,
+                shape = RoundedCornerShape(99.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        tint = colors.pending,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Ganti",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.pending,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaketSelectionSheet(
+    paketList: List<PaketInfo>,
+    activeKey: String,
+    onSelect: (String) -> Unit
+) {
+    val colors = LocalArsipColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Pilih Paket Proyek",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Satu akun perusahaan dapat mengelola beberapa paket kontrak. Hanya paket berstatus Aktif yang dapat dipilih.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(4.dp))
+        paketList.forEach { paket ->
+            val selected = paket.key == activeKey
+            val enabled = paket.isActive
+            Surface(
+                onClick = { onSelect(paket.key) },
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                color = when {
+                    selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.45f else 0.25f)
+                },
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else colors.cardBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("paket_option_${paket.key}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = paket.displayTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val detail = buildString {
+                            if (paket.noKontrak.isNotBlank()) append("Kontrak: ${paket.noKontrak}")
+                            if (paket.direktur.isNotBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append("Dir: ${paket.direktur}")
+                            }
+                        }
+                        if (detail.isNotBlank()) {
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    when {
+                        selected -> Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Paket aktif",
+                            tint = colors.verified
+                        )
+                        !enabled -> StatusPill(
+                            text = paket.status.ifBlank { "Nonaktif" },
+                            color = colors.warning,
+                            containerColor = colors.warningContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -607,9 +858,10 @@ private fun UrgentDocumentCard(
                     )
                     DocumentStatusBadge(state = row.state)
                 }
-                if (!row.doc?.catatan.isNullOrBlank()) {
+                val docCatatan = row.doc?.catatan
+                if (!docCatatan.isNullOrBlank()) {
                     Text(
-                        text = "Catatan: ${row.doc?.catatan}",
+                        text = "Catatan: $docCatatan",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.warning,
                         maxLines = 2,

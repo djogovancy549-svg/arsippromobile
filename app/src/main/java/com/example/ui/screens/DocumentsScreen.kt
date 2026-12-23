@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,8 +26,11 @@ import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -49,11 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BeritaAcaraItem
+import com.example.data.model.ChecklistPrintData
 import com.example.data.model.DocumentChecklistRow
 import com.example.data.model.DocumentProgressState
 import com.example.ui.MainUiState
@@ -67,7 +74,9 @@ fun DocumentsScreen(
     uiState: MainUiState,
     initialFilter: String,
     onUploadClick: (syaratId: String) -> Unit,
-    onRequestReupload: (syaratId: String, reason: String) -> Unit
+    onRequestReupload: (syaratId: String, reason: String) -> Unit,
+    onOpenChecklistPrint: () -> Unit,
+    onDismissChecklistPrint: () -> Unit
 ) {
     val colors = LocalArsipColors.current
     var activeFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
@@ -142,7 +151,7 @@ fun DocumentsScreen(
                         if (uiState.beritaAcara.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = { showBaSheet = true },
-                                modifier = Modifier.height(40.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Default.HistoryEdu, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -165,20 +174,52 @@ fun DocumentsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AssignmentTurnedIn,
+                            imageVector = if (uiState.ceklistRekStatus.lengkap) Icons.Default.AssignmentTurnedIn else Icons.Default.Lock,
                             contentDescription = null,
                             tint = if (uiState.ceklistRekStatus.lengkap) colors.verified else colors.warning,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = if (uiState.ceklistRekStatus.lengkap) {
-                                "Seluruh dokumen wajib lengkap. Ceklist & SP2D siap diakses."
+                                "Seluruh dokumen wajib lengkap (${uiState.ceklistRekStatus.ok}/${uiState.ceklistRekStatus.total}). Ceklist & SP2D siap diakses."
                             } else {
-                                "Lengkapi seluruh dokumen wajib untuk membuka cetak ceklist & unduh SP2D."
+                                "Cetak ceklist aktif setelah seluruh dokumen wajib terverifikasi lengkap (${uiState.ceklistRekStatus.ok}/${uiState.ceklistRekStatus.total})."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenChecklistPrint,
+                        enabled = uiState.ceklistRekStatus.lengkap && !uiState.isChecklistPrintLoading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("open_checklist_print_button")
+                    ) {
+                        if (uiState.isChecklistPrintLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Menyusun Ceklist...")
+                        } else {
+                            Icon(
+                                imageVector = if (uiState.ceklistRekStatus.lengkap) Icons.Default.Print else Icons.Default.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (uiState.ceklistRekStatus.lengkap) {
+                                    "Lihat / Bagikan Ceklist Kelengkapan"
+                                } else {
+                                    "Ceklist Terkunci (${uiState.ceklistRekStatus.ok}/${uiState.ceklistRekStatus.total})"
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -305,6 +346,13 @@ fun DocumentsScreen(
     if (showBaSheet) {
         ModalBottomSheet(onDismissRequest = { showBaSheet = false }) {
             BeritaAcaraSheetContent(items = uiState.beritaAcara)
+        }
+    }
+
+    // Checklist Print Preview Sheet (SP2D.gs v2 / statusCeklistRek)
+    uiState.checklistPrintData?.let { data ->
+        ModalBottomSheet(onDismissRequest = onDismissChecklistPrint) {
+            ChecklistPrintSheetContent(data = data)
         }
     }
 }
@@ -452,7 +500,7 @@ private fun DocumentRowCard(
                         OutlinedButton(
                             onClick = onRequestReuploadClick,
                             enabled = !isLoading,
-                            modifier = Modifier.height(44.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text("Ajukan Unggah Ulang")
                         }
@@ -534,6 +582,143 @@ private fun BeritaAcaraSheetContent(items: List<BeritaAcaraItem>) {
                 }
             }
         }
+        item { Spacer(Modifier.height(20.dp)) }
+    }
+}
+
+@Composable
+private fun ChecklistPrintSheetContent(data: ChecklistPrintData) {
+    val context = LocalContext.current
+    val colors = LocalArsipColors.current
+    val needed = data.items.filter { it.perlu }
+    val verified = needed.count { it.status.equals("Terverifikasi", ignoreCase = true) }
+
+    val shareText = remember(data) {
+        buildString {
+            appendLine("CEKLIST KELENGKAPAN DOKUMEN - ARSIP-MAPRO")
+            appendLine("Nomor: ${data.no}")
+            appendLine("Waktu: ${data.waktu}")
+            appendLine("Perusahaan: ${data.nama}")
+            appendLine("Kontrak / SPMK: ${data.noKontrak} / ${data.noSpmk}")
+            appendLine("Masa Kontrak: ${data.mulai} s.d. ${data.akhir}")
+            if (data.ppk.isNotBlank()) appendLine("PPK: ${data.ppk}")
+            appendLine("Ringkasan: $verified/${needed.size} dokumen perlu terverifikasi.")
+            appendLine()
+            data.items.forEachIndexed { i, it ->
+                val mark = when {
+                    !it.perlu -> "[—]"
+                    it.status.equals("Terverifikasi", ignoreCase = true) -> "[OK]"
+                    else -> "[ ]"
+                }
+                appendLine("${i + 1}. $mark ${it.nama}${if (it.wajib) " *" else ""} (${it.tahap}) - ${if (it.perlu) it.status else "Tidak perlu"}")
+            }
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text(
+                text = "Ceklist Kelengkapan Dokumen",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${data.no} • ${data.waktu}",
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(data.nama, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Kontrak: ${data.noKontrak.ifBlank { "-" }} | SPMK: ${data.noSpmk.ifBlank { "-" }}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Masa: ${data.mulai.ifBlank { "-" }} s.d. ${data.akhir.ifBlank { "-" }}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (data.ppk.isNotBlank()) {
+                        Text("PPK: ${data.ppk}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        "Terverifikasi: $verified / ${needed.size} dokumen yang diperlukan",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (needed.isNotEmpty() && verified == needed.size) colors.verified else colors.warning,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Ceklist Kelengkapan ${data.no}")
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(sendIntent, "Bagikan Ceklist Kelengkapan"))
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("share_checklist_button")
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Bagikan Ringkasan Ceklist")
+            }
+        }
+
+        items(data.items) { it ->
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, colors.cardBorder),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "${it.nama}${if (it.wajib) " *" else ""}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${it.tahap} • ${if (it.perlu) it.status else "Tidak perlu"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            !it.perlu -> MaterialTheme.colorScheme.onSurfaceVariant
+                            it.status.equals("Terverifikasi", ignoreCase = true) -> colors.verified
+                            else -> colors.warning
+                        }
+                    )
+                    if (it.berkas.isNotBlank() && it.perlu) {
+                        Text(
+                            text = "Berkas: ${it.berkas}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         item { Spacer(Modifier.height(20.dp)) }
     }
 }

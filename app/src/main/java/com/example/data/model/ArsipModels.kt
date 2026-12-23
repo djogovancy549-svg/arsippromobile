@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.DrawableRes
+import com.squareup.moshi.Json
 
 data class LoginResult(
     val token: String = "",
@@ -201,7 +202,88 @@ data class PartnerProfile(
     val officeAddress: String = "",
     val contractNumber: String = "",
     val spmkNumber: String = "",
-    val avatarUri: String = ""
+    val avatarUri: String = "",
+    val paketName: String = "",
+    val npwp: String = ""
+)
+
+data class PaketInfo(
+    val key: String = "",
+    val akun: String = "",
+    val nama: String = "",
+    val noKontrak: String = "",
+    val status: String = "",
+    val wa: String = "",
+    val paket: String = "",
+    val direktur: String = "",
+    val alamat: String = "",
+    val npwp: String = ""
+) {
+    val isActive: Boolean get() = status.equals("Aktif", ignoreCase = true)
+    val displayTitle: String get() = paket.ifBlank { noKontrak.ifBlank { key } }
+}
+
+data class PaketSayaResponse(
+    val aktif: String = "",
+    val daftar: List<PaketInfo> = emptyList()
+)
+
+data class PublicJenisItem(
+    val label: String = "",
+    @param:Json(name = "val") val count: Int = 0
+)
+
+data class PublicRekananItem(
+    val nama: String = "",
+    val paket: String = "",
+    val jenis: String = "",
+    val status: String = "",
+    val persen: Int = 0,
+    val ok: Int = 0,
+    val total: Int = 0
+)
+
+data class PublicRecapResponse(
+    val total: Int = 0,
+    val aktif: Int = 0,
+    val menunggu: Int = 0,
+    val perpanjang: Int = 0,
+    val nonaktif: Int = 0,
+    val rata: Int = 0,
+    val progBucket: Map<String, Int> = emptyMap(),
+    val waktuBucket: Map<String, Int> = emptyMap(),
+    val jenisList: List<PublicJenisItem> = emptyList(),
+    val rekananList: List<PublicRekananItem> = emptyList(),
+    val updatedAt: String = ""
+)
+
+data class ChecklistPrintSub(
+    val nama: String = "",
+    val perlu: Boolean = true
+)
+
+data class ChecklistPrintItem(
+    val tahap: String = "",
+    val nama: String = "",
+    val wajib: Boolean = false,
+    val perlu: Boolean = true,
+    val status: String = "",
+    val berkas: String = "",
+    val sub: List<ChecklistPrintSub> = emptyList()
+)
+
+data class ChecklistPrintData(
+    val no: String = "",
+    val waktu: String = "",
+    val admin: String = "",
+    val ppk: String = "",
+    val nama: String = "",
+    val noKontrak: String = "",
+    val noSpmk: String = "",
+    val email: String = "",
+    val mulai: String = "",
+    val akhir: String = "",
+    val items: List<ChecklistPrintItem> = emptyList()
 )
 
 data class BannerSlide(

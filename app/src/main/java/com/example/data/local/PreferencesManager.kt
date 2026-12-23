@@ -24,7 +24,8 @@ data class UserSessionPrefs(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val notifyMissingDocs: Boolean = true,
     val notifyAdminNotes: Boolean = true,
-    val notifyTokenExpiry: Boolean = true
+    val notifyTokenExpiry: Boolean = true,
+    val activePaketKey: String = ""
 ) {
     val isLoggedIn: Boolean get() = sessionToken.isNotBlank() && userEmail.isNotBlank()
 }
@@ -46,6 +47,9 @@ class PreferencesManager(private val context: Context) {
         val CONTRACT_NUMBER = stringPreferencesKey("contract_number")
         val SPMK_NUMBER = stringPreferencesKey("spmk_number")
         val AVATAR_URI = stringPreferencesKey("avatar_uri")
+        val PAKET_NAME = stringPreferencesKey("paket_name")
+        val NPWP = stringPreferencesKey("npwp")
+        val ACTIVE_PAKET_KEY = stringPreferencesKey("active_paket_key")
 
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val NOTIFY_MISSING = booleanPreferencesKey("notify_missing")
@@ -66,7 +70,8 @@ class PreferencesManager(private val context: Context) {
             themeMode = themeMode,
             notifyMissingDocs = prefs[Keys.NOTIFY_MISSING] ?: true,
             notifyAdminNotes = prefs[Keys.NOTIFY_NOTES] ?: true,
-            notifyTokenExpiry = prefs[Keys.NOTIFY_TOKEN] ?: true
+            notifyTokenExpiry = prefs[Keys.NOTIFY_TOKEN] ?: true,
+            activePaketKey = prefs[Keys.ACTIVE_PAKET_KEY].orEmpty()
         )
     }
 
@@ -80,7 +85,9 @@ class PreferencesManager(private val context: Context) {
             officeAddress = prefs[Keys.OFFICE_ADDRESS].orEmpty(),
             contractNumber = prefs[Keys.CONTRACT_NUMBER].orEmpty(),
             spmkNumber = prefs[Keys.SPMK_NUMBER].orEmpty(),
-            avatarUri = prefs[Keys.AVATAR_URI].orEmpty()
+            avatarUri = prefs[Keys.AVATAR_URI].orEmpty(),
+            paketName = prefs[Keys.PAKET_NAME].orEmpty(),
+            npwp = prefs[Keys.NPWP].orEmpty()
         )
     }
 
@@ -123,6 +130,30 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.CONTRACT_NUMBER] = profile.contractNumber.trim()
             prefs[Keys.SPMK_NUMBER] = profile.spmkNumber.trim()
             prefs[Keys.AVATAR_URI] = profile.avatarUri
+            prefs[Keys.PAKET_NAME] = profile.paketName.trim()
+            prefs[Keys.NPWP] = profile.npwp.trim()
+        }
+    }
+
+    suspend fun syncActivePaket(
+        key: String,
+        companyName: String,
+        contractNumber: String,
+        wa: String,
+        paketName: String,
+        direktur: String,
+        alamat: String,
+        npwp: String
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_PAKET_KEY] = key
+            if (companyName.isNotBlank()) prefs[Keys.COMPANY_NAME] = companyName.trim()
+            if (contractNumber.isNotBlank()) prefs[Keys.CONTRACT_NUMBER] = contractNumber.trim()
+            prefs[Keys.PHONE_WA] = wa.trim()
+            prefs[Keys.PAKET_NAME] = paketName.trim()
+            prefs[Keys.PIC_NAME] = direktur.trim()
+            prefs[Keys.OFFICE_ADDRESS] = alamat.trim()
+            prefs[Keys.NPWP] = npwp.trim()
         }
     }
 
@@ -147,6 +178,7 @@ class PreferencesManager(private val context: Context) {
             prefs.remove(Keys.SESSION_TOKEN)
             prefs.remove(Keys.TOKEN_EXPIRY)
             prefs.remove(Keys.LAST_SYNC_TIME)
+            prefs.remove(Keys.ACTIVE_PAKET_KEY)
         }
     }
 }

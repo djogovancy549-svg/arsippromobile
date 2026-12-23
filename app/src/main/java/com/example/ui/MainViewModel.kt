@@ -11,12 +11,15 @@ import com.example.data.local.UserSessionPrefs
 import com.example.data.model.BannerSlide
 import com.example.data.model.BeritaAcaraItem
 import com.example.data.model.CeklistRekStatus
+import com.example.data.model.ChecklistPrintData
 import com.example.data.model.DocumentChecklistRow
 import com.example.data.model.DocumentProgressState
 import com.example.data.model.NoteItem
+import com.example.data.model.PaketInfo
 import com.example.data.model.PartnerNotification
 import com.example.data.model.PartnerProfile
 import com.example.data.model.PencairanResponse
+import com.example.data.model.PublicRecapResponse
 import com.example.data.model.Sp2dDownloadResponse
 import com.example.data.model.Sp2dStatusResponse
 import com.example.data.remote.GasApiService
@@ -41,11 +44,22 @@ data class MainUiState(
     val pencairan: PencairanResponse = PencairanResponse(),
     val sp2dStatus: Sp2dStatusResponse = Sp2dStatusResponse(),
     val ceklistRekStatus: CeklistRekStatus = CeklistRekStatus(),
+    val paketList: List<PaketInfo> = emptyList(),
+    val activePaketKey: String = "",
+    val publicRecap: PublicRecapResponse? = null,
+    val isRecapLoading: Boolean = false,
+    val recapError: String? = null,
+    val checklistPrintData: ChecklistPrintData? = null,
+    val isChecklistPrintLoading: Boolean = false,
+    val isSwitchingPaket: Boolean = false,
     val pendingSp2dDownload: Sp2dDownloadResponse? = null,
     val feedbackMessage: String? = null,
     val isFeedbackError: Boolean = false,
     val lastError: String? = null
 ) {
+    val activePaket: PaketInfo?
+        get() = paketList.find { it.key == activePaketKey } ?: paketList.firstOrNull()
+
     val mandatoryRows: List<DocumentChecklistRow>
         get() = checklistRows.filter { it.isRequiredForContract && it.syarat.isWajib }
 
@@ -129,7 +143,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val session = repository.sessionFlow.first()
             if (session.isLoggedIn) {
                 refreshDashboard(getApplication(), silent = true)
+            } else {
+                refreshPublicRecap()
             }
+        }
+    }
+
+    fun refreshPublicRecap() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRecapLoading = true, recapError = null) }
+            runCatching { repository.fetchPublicRecap() }
+                .onSuccess { recap ->
+                    _uiState.update {
+                        it.copy(
+                            isRecapLoading = false,
+                            publicRecap = recap,
+                            recapError = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isRecapLoading = false,
+                            recapError = err.message ?: "Rekap publik belum dapat dimuat."
+                        )
+                    }
+                }
         }
     }
 
@@ -236,7 +276,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             beritaAcara = bundle.beritaAcara,
                             pencairan = bundle.pencairan,
                             sp2dStatus = bundle.sp2dStatus,
-                            ceklistRekStatus = bundle.ceklistRekStatus
+                            ceklistRekStatus = bundle.ceklistRekStatus,
+                            paketList = bundle.paketList,
+                            activePaketKey = bundle.activePaketKey
                         )
                     }
                     if (!silent) {
@@ -257,6 +299,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
+    }
+
+    fun switchPaket(key: String) {
+        if (key.isBlank() || key == _uiState.value.activePaketKey) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSwitchingPaket = true, isLoading = true) }
+            runCatching { repository.switchPaket(key) }
+                .onSuccess { msg ->
+                    _uiState.update {
+                        it.copy(
+                            isSwitchingPaket = false,
+                            isLoading = false,
+                            activePaketKey = key,
+                            checklistRows = emptyList(),
+                            notes = emptyList(),
+                            beritaAcara = emptyList(),
+                            pencairan = PencairanResponse(),
+                            sp2dStatus = Sp2dStatusResponse(),
+                            ceklistRekStatus = CeklistRekStatus()
+                        )
+                    }
+                    showSuccess(msg)
+                    refreshDashboard(getApplication(), silent = true)
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isSwitchingPaket = false, isLoading = false) }
+                    showError(err.message ?: "Gagal berpindah paket.")
+                }
+        }
+    }
+
+    fun loadChecklistPrintData() {
+        val status = _uiState.value.ceklistRekStatus
+        if (!status.lengkap) {
+            showError("Ceklist aktif setelah seluruh dokumen wajib terverifikasi lengkap (${status.ok}/${status.total}).")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isChecklistPrintLoading = true) }
+            runCatching { repository.fetchChecklistPrintData() }
+                .onSuccess { data ->
+                    _uiState.update {
+                        it.copy(
+                            isChecklistPrintLoading = false,
+                            checklistPrintData = data
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isChecklistPrintLoading = false) }
+                    showError(err.message ?: "Gagal memuat data ceklist kelengkapan.")
+                }
+        }
+    }
+
+    fun clearChecklistPrintData() {
+        _uiState.update { it.copy(checklistPrintData = null) }
     }
 
     fun uploadDocument(syaratId: String, fileName: String, mimeType: String, base64Content: String) {
@@ -363,8 +462,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveProfile(profile: PartnerProfile) {
         viewModelScope.launch {
-            repository.saveProfile(profile)
-            showSuccess("Profil rekanan berhasil disimpan.")
+            _uiState.update { it.copy(isLoading = true) }
+            runCatching { repository.saveProfile(profile) }
+                .onSuccess { serverMsg ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    showSuccess(serverMsg ?: "Profil rekanan berhasil disimpan.")
+                    if (sessionState.value.isLoggedIn) {
+                        refreshDashboard(getApplication(), silent = true)
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    showError("Tersimpan lokal, gagal sinkron ke server: ${err.message ?: "periksa koneksi"}")
+                }
         }
     }
 
@@ -390,6 +500,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoading = true) }
             repository.logout()
             _uiState.value = MainUiState(feedbackMessage = "Anda telah keluar dari ARSIP-MAPRO.")
+            refreshPublicRecap()
         }
     }
 

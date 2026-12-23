@@ -8,6 +8,7 @@ import com.example.data.local.PreferencesManager
 import com.example.data.local.UserSessionPrefs
 import com.example.data.model.BeritaAcaraItem
 import com.example.data.model.CeklistRekStatus
+import com.example.data.model.ChecklistPrintData
 import com.example.data.model.ChecklistResponse
 import com.example.data.model.DocItem
 import com.example.data.model.DocumentChecklistRow
@@ -15,9 +16,12 @@ import com.example.data.model.LoginResult
 import com.example.data.model.MyDataResponse
 import com.example.data.model.NoteItem
 import com.example.data.model.NotificationCategory
+import com.example.data.model.PaketInfo
+import com.example.data.model.PaketSayaResponse
 import com.example.data.model.PartnerNotification
 import com.example.data.model.PartnerProfile
 import com.example.data.model.PencairanResponse
+import com.example.data.model.PublicRecapResponse
 import com.example.data.model.ReuploadItem
 import com.example.data.model.Sp2dDownloadResponse
 import com.example.data.model.Sp2dStatusResponse
@@ -40,6 +44,8 @@ data class DashboardBundle(
     val pencairan: PencairanResponse,
     val sp2dStatus: Sp2dStatusResponse,
     val ceklistRekStatus: CeklistRekStatus,
+    val paketList: List<PaketInfo>,
+    val activePaketKey: String,
     val newlyUnreadCount: Int
 )
 
@@ -161,6 +167,7 @@ class ArsipRepository(
         val pencairanDeferred = async { runCatching { api.getPencairanSaya(token) }.getOrDefault(PencairanResponse()) }
         val sp2dDeferred = async { runCatching { api.getStatusSP2D(token) }.getOrDefault(Sp2dStatusResponse()) }
         val ceklistRekDeferred = async { runCatching { api.getStatusCeklistRek(token) }.getOrDefault(CeklistRekStatus()) }
+        val paketDeferred = async { runCatching { api.getPaketSaya(token) }.getOrDefault(PaketSayaResponse()) }
 
         val myData = myDataDeferred.await()
         val checklist = checklistDeferred.await()
@@ -170,10 +177,27 @@ class ArsipRepository(
         val pencairan = pencairanDeferred.await()
         val sp2dStatus = sp2dDeferred.await()
         val ceklistRek = ceklistRekDeferred.await()
+        val paketSaya = paketDeferred.await()
 
         val rows = buildChecklistRows(myData, checklist, reuploads)
         val nowStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
         prefs.updateAdminWaAndSync(myData.adminWa, nowStr)
+
+        // Sync authoritative active paket profile fields from server (PAKET.gs)
+        val activePaket = paketSaya.daftar.find { it.key == paketSaya.aktif }
+            ?: paketSaya.daftar.firstOrNull()
+        if (activePaket != null) {
+            prefs.syncActivePaket(
+                key = paketSaya.aktif.ifBlank { activePaket.key },
+                companyName = activePaket.nama,
+                contractNumber = activePaket.noKontrak,
+                wa = activePaket.wa,
+                paketName = activePaket.paket,
+                direktur = activePaket.direktur,
+                alamat = activePaket.alamat,
+                npwp = activePaket.npwp
+            )
+        }
 
         // Update Room cache for syarat & docs
         dao.clearSyarat()
@@ -230,8 +254,29 @@ class ArsipRepository(
             pencairan = pencairan,
             sp2dStatus = sp2dStatus,
             ceklistRekStatus = ceklistRek,
+            paketList = paketSaya.daftar,
+            activePaketKey = paketSaya.aktif.ifBlank { activePaket?.key.orEmpty() },
             newlyUnreadCount = generated.count { !it.isRead }
         )
+    }
+
+    suspend fun switchPaket(key: String): String {
+        val session = prefs.sessionFlow.first()
+        val msg = api.pilihPaket(session.sessionToken, key)
+        // Clear local cache so stale rows from the previous package do not flash during refresh
+        dao.clearDocs()
+        dao.clearSyarat()
+        dao.clearNotifications()
+        return msg
+    }
+
+    suspend fun fetchPublicRecap(): PublicRecapResponse {
+        return api.getRekapPublik()
+    }
+
+    suspend fun fetchChecklistPrintData(): ChecklistPrintData {
+        val session = prefs.sessionFlow.first()
+        return api.getChecklistData(session.sessionToken)
     }
 
     suspend fun uploadDocument(
@@ -283,8 +328,23 @@ class ArsipRepository(
         dao.markAllNotificationsRead()
     }
 
-    suspend fun saveProfile(profile: PartnerProfile) {
+    suspend fun saveProfile(profile: PartnerProfile): String? {
         prefs.saveProfile(profile)
+        val session = prefs.sessionFlow.first()
+        if (!session.isLoggedIn) return null
+        return runCatching {
+            api.simpanProfilPaket(
+                sessionToken = session.sessionToken,
+                key = session.activePaketKey,
+                paket = profile.paketName,
+                direktur = profile.picName,
+                wa = profile.phoneWa,
+                alamat = profile.officeAddress,
+                npwp = profile.npwp
+            )
+        }.getOrElse { err ->
+            throw err
+        }
     }
 
     suspend fun saveAvatarUri(uri: String) {

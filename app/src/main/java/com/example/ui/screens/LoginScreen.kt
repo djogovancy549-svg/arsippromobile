@@ -68,7 +68,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.BannerSlide
+import com.example.data.model.PublicRecapResponse
 import com.example.ui.components.BannerCarousel
+import com.example.ui.components.PublicRecapCard
 import com.example.ui.components.formatRupiah
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalArsipColors
@@ -78,6 +80,10 @@ import com.example.ui.theme.LocalArsipColors
 fun LoginScreen(
     isLoading: Boolean,
     slides: List<BannerSlide>,
+    publicRecap: PublicRecapResponse?,
+    isRecapLoading: Boolean,
+    recapError: String?,
+    onRefreshRecap: () -> Unit,
     onLogin: (email: String, token: String) -> Unit,
     onResendToken: (email: String) -> Unit,
     onRequestExtension: (email: String, token: String) -> Unit,
@@ -490,6 +496,16 @@ fun LoginScreen(
                         }
                     }
                 }
+
+                // Live Public Recap (matching updated web getRekapPublik)
+                PublicRecapCard(
+                    recap = publicRecap,
+                    isLoading = isRecapLoading,
+                    errorMessage = recapError,
+                    onRefresh = onRefreshRecap
+                )
+
+                Spacer(Modifier.height(8.dp))
             }
         }
     }

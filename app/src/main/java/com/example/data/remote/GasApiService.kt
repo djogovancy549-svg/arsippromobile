@@ -2,11 +2,14 @@ package com.example.data.remote
 
 import com.example.data.model.BeritaAcaraItem
 import com.example.data.model.CeklistRekStatus
+import com.example.data.model.ChecklistPrintData
 import com.example.data.model.ChecklistResponse
 import com.example.data.model.LoginResult
 import com.example.data.model.MyDataResponse
 import com.example.data.model.NoteItem
+import com.example.data.model.PaketSayaResponse
 import com.example.data.model.PencairanResponse
+import com.example.data.model.PublicRecapResponse
 import com.example.data.model.ReuploadItem
 import com.example.data.model.Sp2dDownloadResponse
 import com.example.data.model.Sp2dStatusResponse
@@ -174,6 +177,45 @@ class GasApiService {
         return decode(raw, CeklistRekStatus::class.java)
     }
 
+    suspend fun getChecklistData(sessionToken: String): ChecklistPrintData {
+        val raw = callAction("getChecklistData", listOf(sessionToken, ""))
+        return decode(raw, ChecklistPrintData::class.java)
+    }
+
+    suspend fun getPaketSaya(sessionToken: String): PaketSayaResponse {
+        val raw = callAction("paketSaya", listOf(sessionToken))
+        return decode(raw, PaketSayaResponse::class.java)
+    }
+
+    suspend fun pilihPaket(sessionToken: String, key: String): String {
+        return callActionString("pilihPaket", listOf(sessionToken, key.trim()))
+    }
+
+    suspend fun simpanProfilPaket(
+        sessionToken: String,
+        key: String,
+        paket: String,
+        direktur: String,
+        wa: String,
+        alamat: String,
+        npwp: String
+    ): String {
+        val payload = buildMap<String, Any> {
+            if (key.isNotBlank()) put("key", key.trim())
+            put("paket", paket.trim())
+            put("direktur", direktur.trim())
+            put("wa", wa.trim())
+            put("alamat", alamat.trim())
+            put("npwp", npwp.trim())
+        }
+        return callActionString("simpanProfilPaket", listOf(sessionToken, payload))
+    }
+
+    suspend fun getRekapPublik(): PublicRecapResponse {
+        val raw = callAction("getRekapPublik", emptyList())
+        return decode(raw, PublicRecapResponse::class.java)
+    }
+
     private suspend fun callAction(
         action: String,
         args: List<Any?>
@@ -303,6 +345,6 @@ class GasApiService {
 
     companion object {
         const val WEBHOOK_URL =
-            "https://script.google.com/macros/s/AKfycbxKL6jmeMCGd_DpeC2S2zEe1qI6zNdPfx0T15a1btYW2wXhT9_o6Cxl9VrI2cc8ffU/exec"
+            "https://script.google.com/macros/s/AKfycbxz7DN23yFw3QF56DW9IqVSlJLovTiXw48CFA4Xq4XOsfAIlliK0wZsZRpLn9nGzQys/exec"
     }
 }

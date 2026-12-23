@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.UserSessionPrefs
+import com.example.data.model.PaketInfo
 import com.example.data.model.PartnerProfile
 import com.example.ui.components.LogoutSecurityDialog
 import com.example.ui.components.openWhatsApp
@@ -78,6 +81,8 @@ import com.example.util.NotificationHelper
 fun ProfileScreen(
     session: UserSessionPrefs,
     profile: PartnerProfile,
+    activePaket: PaketInfo?,
+    isSaving: Boolean,
     onSaveProfile: (PartnerProfile) -> Unit,
     onSaveAvatarUri: (String) -> Unit,
     onSaveThemeMode: (ThemeMode) -> Unit,
@@ -115,7 +120,14 @@ fun ProfileScreen(
         }
     }
 
-    val companyDisplay = profile.companyName.ifBlank { session.companyName.ifBlank { "Perusahaan Rekanan" } }
+    val companyDisplay = activePaket?.nama?.takeIf { it.isNotBlank() }
+        ?: profile.companyName.ifBlank { session.companyName.ifBlank { "Perusahaan Rekanan" } }
+    val displayPaketName = profile.paketName.ifBlank { activePaket?.paket.orEmpty() }
+    val displayDirektur = profile.picName.ifBlank { activePaket?.direktur.orEmpty() }
+    val displayWa = profile.phoneWa.ifBlank { activePaket?.wa.orEmpty() }
+    val displayContract = profile.contractNumber.ifBlank { activePaket?.noKontrak.orEmpty() }
+    val displayAddress = profile.officeAddress.ifBlank { activePaket?.alamat.orEmpty() }
+    val displayNpwp = profile.npwp.ifBlank { activePaket?.npwp.orEmpty() }
     val initials = companyDisplay
         .split(" ")
         .filter { it.isNotBlank() }
@@ -259,12 +271,14 @@ fun ProfileScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    ProfileInfoRow("Penanggung Jawab (PIC)", profile.picName.ifBlank { "Belum diatur" })
+                    ProfileInfoRow("Nama Paket", displayPaketName.ifBlank { "Belum diatur" })
+                    ProfileInfoRow("Direktur / PIC (Paket ini)", displayDirektur.ifBlank { "Belum diatur" })
                     ProfileInfoRow("Jabatan PIC", profile.picRole.ifBlank { "Belum diatur" })
-                    ProfileInfoRow("No. WhatsApp Rekanan", profile.phoneWa.ifBlank { "Belum diatur" })
-                    ProfileInfoRow("Nomor Kontrak", profile.contractNumber.ifBlank { "Belum diatur" })
+                    ProfileInfoRow("NPWP", displayNpwp.ifBlank { "Belum diatur" })
+                    ProfileInfoRow("No. WhatsApp Rekanan", displayWa.ifBlank { "Belum diatur" })
+                    ProfileInfoRow("Nomor Kontrak", displayContract.ifBlank { "Belum diatur" })
                     ProfileInfoRow("Nomor SPMK", profile.spmkNumber.ifBlank { "Belum diatur" })
-                    ProfileInfoRow("Alamat Kantor", profile.officeAddress.ifBlank { "Belum diatur" })
+                    ProfileInfoRow("Alamat Perusahaan", displayAddress.ifBlank { "Belum diatur" })
                 }
             }
         }
@@ -423,7 +437,16 @@ fun ProfileScreen(
 
     if (showEditSheet) {
         EditProfileBottomSheet(
-            initialProfile = profile.copy(companyName = companyDisplay),
+            initialProfile = profile.copy(
+                companyName = companyDisplay,
+                paketName = displayPaketName,
+                picName = displayDirektur,
+                phoneWa = displayWa,
+                contractNumber = displayContract,
+                officeAddress = displayAddress,
+                npwp = displayNpwp
+            ),
+            isSaving = isSaving,
             onSave = { updated ->
                 onSaveProfile(updated)
                 showEditSheet = false
@@ -504,48 +527,50 @@ private fun NotificationSwitchRow(
 @Composable
 private fun EditProfileBottomSheet(
     initialProfile: PartnerProfile,
+    isSaving: Boolean,
     onSave: (PartnerProfile) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var companyName by remember { mutableStateOf(initialProfile.companyName) }
+    var paketName by remember { mutableStateOf(initialProfile.paketName) }
     var picName by remember { mutableStateOf(initialProfile.picName) }
-    var picRole by remember { mutableStateOf(initialProfile.picRole) }
+    var npwp by remember { mutableStateOf(initialProfile.npwp) }
     var phoneWa by remember { mutableStateOf(initialProfile.phoneWa) }
+    var officeAddress by remember { mutableStateOf(initialProfile.officeAddress) }
+    var companyName by remember { mutableStateOf(initialProfile.companyName) }
+    var picRole by remember { mutableStateOf(initialProfile.picRole) }
     var contractNumber by remember { mutableStateOf(initialProfile.contractNumber) }
     var spmkNumber by remember { mutableStateOf(initialProfile.spmkNumber) }
-    var officeAddress by remember { mutableStateOf(initialProfile.officeAddress) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Atur Profil Rekanan",
+                text = "Atur Profil Paket & Rekanan",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            Text(
+                text = "Nama paket, direktur, WhatsApp, alamat, dan NPWP otomatis disinkronkan ke server ARSIP-MAPRO.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             OutlinedTextField(
-                value = companyName,
-                onValueChange = { companyName = it },
-                label = { Text("Nama Perusahaan (CV / PT)") },
+                value = paketName,
+                onValueChange = { paketName = it },
+                label = { Text("Nama Paket") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = picName,
                 onValueChange = { picName = it },
-                label = { Text("Nama Penanggung Jawab (PIC)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = picRole,
-                onValueChange = { picRole = it },
-                label = { Text("Jabatan PIC") },
+                label = { Text("Nama Direktur (Paket ini)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -554,6 +579,35 @@ private fun EditProfileBottomSheet(
                 onValueChange = { phoneWa = it },
                 label = { Text("No. WhatsApp Aktif") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = npwp,
+                onValueChange = { npwp = it },
+                label = { Text("NPWP") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = officeAddress,
+                onValueChange = { officeAddress = it },
+                label = { Text("Alamat Perusahaan") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            OutlinedTextField(
+                value = companyName,
+                onValueChange = { companyName = it },
+                label = { Text("Nama Perusahaan (CV / PT)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = picRole,
+                onValueChange = { picRole = it },
+                label = { Text("Jabatan PIC (Lokal)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -576,13 +630,6 @@ private fun EditProfileBottomSheet(
                     modifier = Modifier.weight(1f)
                 )
             }
-            OutlinedTextField(
-                value = officeAddress,
-                onValueChange = { officeAddress = it },
-                label = { Text("Alamat Kantor / Proyek") },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth()
-            )
 
             Spacer(Modifier.height(4.dp))
             Button(
@@ -590,21 +637,24 @@ private fun EditProfileBottomSheet(
                     onSave(
                         initialProfile.copy(
                             companyName = companyName,
+                            paketName = paketName,
                             picName = picName,
                             picRole = picRole,
                             phoneWa = phoneWa,
                             contractNumber = contractNumber,
                             spmkNumber = spmkNumber,
-                            officeAddress = officeAddress
+                            officeAddress = officeAddress,
+                            npwp = npwp
                         )
                     )
                 },
+                enabled = !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("save_profile_button")
             ) {
-                Text("Simpan Perubahan Profil")
+                Text(if (isSaving) "Menyimpan..." else "Simpan & Sinkronkan Profil")
             }
         }
     }
