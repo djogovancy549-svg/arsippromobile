@@ -345,6 +345,6 @@ class GasApiService {
 
     companion object {
         const val WEBHOOK_URL =
-            "https://script.google.com/macros/s/AKfycbxz7DN23yFw3QF56DW9IqVSlJLovTiXw48CFA4Xq4XOsfAIlliK0wZsZRpLn9nGzQys/exec"
+            "https://script.google.com/macros/s/AKfycbwOoXUohwqPtOVNJ8a9Z7ioea11qYmBNyZ-K4Jt7slGYvJfMHdMWeihL2Pv8Q0zo0Sv/exec"
     }
 }

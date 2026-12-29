@@ -64,7 +64,10 @@ import com.example.data.model.ChecklistPrintData
 import com.example.data.model.DocumentChecklistRow
 import com.example.data.model.DocumentProgressState
 import com.example.ui.MainUiState
+import com.example.ui.components.ColoredIconBadge
 import com.example.ui.components.DocumentStatusBadge
+import com.example.ui.theme.AccentEmerald
+import com.example.ui.theme.AccentViolet
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalArsipColors
 
@@ -136,26 +139,45 @@ fun DocumentsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Ceklis Dokumen Kontrak",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            ColoredIconBadge(
+                                icon = Icons.Default.Description,
+                                tint = AccentEmerald,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                cornerRadius = 12.dp
                             )
-                            Text(
-                                text = "${uiState.verifiedMandatoryCount}/${uiState.mandatoryRows.size} dokumen wajib terverifikasi (${uiState.completionPercent}%)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column {
+                                Text(
+                                    text = "Ceklis Dokumen Kontrak",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${uiState.verifiedMandatoryCount}/${uiState.mandatoryRows.size} dokumen wajib terverifikasi (${uiState.completionPercent}%)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         if (uiState.beritaAcara.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = { showBaSheet = true },
+                                border = BorderStroke(1.dp, AccentViolet.copy(alpha = 0.55f)),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Default.HistoryEdu, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.HistoryEdu,
+                                    contentDescription = null,
+                                    tint = AccentViolet,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(Modifier.width(4.dp))
-                                Text("BA (${uiState.beritaAcara.size})")
+                                Text("BA (${uiState.beritaAcara.size})", color = AccentViolet)
                             }
                         }
                     }
@@ -599,6 +621,7 @@ private fun ChecklistPrintSheetContent(data: ChecklistPrintData) {
             appendLine("Nomor: ${data.no}")
             appendLine("Waktu: ${data.waktu}")
             appendLine("Perusahaan: ${data.nama}")
+            if (!data.paket.isNullOrBlank()) appendLine("Paket: ${data.paket}")
             appendLine("Kontrak / SPMK: ${data.noKontrak} / ${data.noSpmk}")
             appendLine("Masa Kontrak: ${data.mulai} s.d. ${data.akhir}")
             if (data.ppk.isNotBlank()) appendLine("PPK: ${data.ppk}")
@@ -641,6 +664,13 @@ private fun ChecklistPrintSheetContent(data: ChecklistPrintData) {
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(data.nama, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (!data.paket.isNullOrBlank()) {
+                        Text(
+                            "Paket: ${data.paket}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                     Text(
                         "Kontrak: ${data.noKontrak.ifBlank { "-" }} | SPMK: ${data.noSpmk.ifBlank { "-" }}",
                         style = MaterialTheme.typography.bodySmall

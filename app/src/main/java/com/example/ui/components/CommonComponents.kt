@@ -193,3 +193,32 @@ private data class Quad(
     val bg: Color,
     val icon: ImageVector
 )
+
+@Composable
+fun ColoredIconBadge(
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 38.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
+    cornerRadius: androidx.compose.ui.unit.Dp = 12.dp,
+    containerAlpha: Float = 0.16f,
+    contentDescription: String? = null
+) {
+    Surface(
+        color = tint.copy(alpha = containerAlpha),
+        shape = RoundedCornerShape(cornerRadius),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+        modifier = modifier.size(size)
+    ) {
+        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+

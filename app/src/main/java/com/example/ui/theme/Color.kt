@@ -43,3 +43,15 @@ val StatusDangerBgDark = Color(0xFF3B151D)
 val StatusDangerBgLight = Color(0xFFFEE2E2)
 
 val StatusNeutral = Color(0xFF94A3B8)
+
+// Multi-Color Icon Accents (Sidebar, Nav, Feature Cards)
+val AccentCyan = Color(0xFF0EA5E9)
+val AccentEmerald = Color(0xFF10B981)
+val AccentAmber = Color(0xFFF59E0B)
+val AccentRose = Color(0xFFF43F5E)
+val AccentViolet = Color(0xFF8B5CF6)
+val AccentIndigo = Color(0xFF6366F1)
+val AccentTeal = Color(0xFF14B8A6)
+val AccentOrange = Color(0xFFF97316)
+val AccentGreenWa = Color(0xFF22C55E)
+

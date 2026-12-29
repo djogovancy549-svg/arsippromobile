@@ -26,11 +26,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,9 +69,16 @@ import com.example.data.model.PartnerNotification
 import com.example.data.model.PartnerProfile
 import com.example.ui.MainUiState
 import com.example.ui.components.BannerCarousel
+import com.example.ui.components.ColoredIconBadge
 import com.example.ui.components.DocumentStatusBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.components.openWhatsApp
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentEmerald
+import com.example.ui.theme.AccentGreenWa
+import com.example.ui.theme.AccentRose
+import com.example.ui.theme.AccentTeal
+import com.example.ui.theme.AccentViolet
 import com.example.ui.theme.LocalArsipColors
 import com.example.ui.theme.SkyCyan
 
@@ -307,6 +316,7 @@ fun HomeScreen(
                 OutlinedButton(
                     onClick = onRefresh,
                     enabled = !uiState.isSyncing,
+                    border = BorderStroke(1.dp, AccentTeal.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -315,13 +325,19 @@ fun HomeScreen(
                     if (uiState.isSyncing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
+                            strokeWidth = 2.dp,
+                            color = AccentTeal
                         )
                     } else {
-                        Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.CloudSync,
+                            contentDescription = null,
+                            tint = AccentTeal,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text("Segarkan", maxLines = 1)
+                    Text("Segarkan", maxLines = 1, color = AccentTeal)
                 }
 
                 Button(
@@ -333,6 +349,10 @@ fun HomeScreen(
                             onMissing = onMissingWa
                         )
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentGreenWa,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -352,11 +372,26 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Dokumen Perlu Diunggah / Diperbaiki (${actionRows.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ColoredIconBadge(
+                        icon = Icons.Default.UploadFile,
+                        tint = AccentEmerald,
+                        size = 32.dp,
+                        iconSize = 17.dp,
+                        cornerRadius = 10.dp
+                    )
+                    Text(
+                        text = "Dokumen Perlu Tindakan (${actionRows.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 TextButton(onClick = { onNavigateToDocuments("SEMUA") }) {
                     Text("Lihat Semua")
                 }
@@ -422,13 +457,14 @@ fun HomeScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.NotificationsActive,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                    ColoredIconBadge(
+                        icon = Icons.Default.NotificationsActive,
+                        tint = AccentRose,
+                        size = 32.dp,
+                        iconSize = 17.dp,
+                        cornerRadius = 10.dp
                     )
                     Text(
                         text = "Notifikasi Terbaru",
@@ -528,8 +564,15 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    ColoredIconBadge(
+                        icon = Icons.Default.ManageAccounts,
+                        tint = AccentViolet,
+                        size = 40.dp,
+                        iconSize = 21.dp,
+                        cornerRadius = 12.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Pengaturan Profil Rekanan",
@@ -549,7 +592,8 @@ fun HomeScreen(
                     Text(
                         text = "Atur",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        color = AccentViolet,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -583,7 +627,7 @@ private fun PaketSwitcherCard(
         enabled = !isSwitching,
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("paket_switcher_card")
@@ -593,26 +637,28 @@ private fun PaketSwitcherCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isSwitching) {
+            if (isSwitching) {
+                Surface(
+                    color = AccentAmber.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Inventory2,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            strokeWidth = 2.dp,
+                            color = AccentAmber
                         )
                     }
                 }
+            } else {
+                ColoredIconBadge(
+                    icon = Icons.Default.Inventory2,
+                    tint = AccentAmber,
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                    cornerRadius = 12.dp
+                )
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -623,7 +669,7 @@ private fun PaketSwitcherCard(
                         "Paket Aktif"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = AccentAmber,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
@@ -98,7 +99,8 @@ fun LoginScreen(
         jenis: String,
         nilai: String,
         onSuccess: () -> Unit
-    ) -> Unit
+    ) -> Unit,
+    onBackToCover: (() -> Unit)? = null
 ) {
     val colors = LocalArsipColors.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Masuk, 1 = Daftar
@@ -152,8 +154,19 @@ fun LoginScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (onBackToCover != null) {
+                            IconButton(
+                                onClick = onBackToCover,
+                                modifier = Modifier.testTag("login_back_to_cover")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Kembali ke laman cover"
+                                )
+                            }
+                        }
                         Image(
                             painter = painterResource(id = R.drawable.img_app_icon_fg),
                             contentDescription = "Logo ARSIP-MAPRO",

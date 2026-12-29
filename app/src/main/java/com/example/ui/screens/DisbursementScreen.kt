@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -54,8 +56,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Sp2dTerminItem
 import com.example.data.model.TerminItem
 import com.example.ui.MainUiState
+import com.example.ui.components.ColoredIconBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatRupiah
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentCyan
+import com.example.ui.theme.AccentIndigo
 import com.example.ui.theme.LocalArsipColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -102,17 +108,34 @@ fun DisbursementScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pencairan & Unduh SP2D",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            ColoredIconBadge(
+                                icon = Icons.Default.AccountBalanceWallet,
+                                tint = AccentAmber,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                cornerRadius = 12.dp
                             )
-                            Text(
-                                text = "Unduh SP2D aktif setelah admin mengunggah SP2D dan seluruh dokumen wajib lengkap.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column {
+                                Text(
+                                    text = "Pencairan & Unduh SP2D",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (sp2dData.cekKeu) {
+                                        "Unduh SP2D aktif setelah admin mengunggah SP2D, dokumen arsip wajib terverifikasi, dan syarat berkas pencairan terpenuhi."
+                                    } else {
+                                        "Unduh SP2D aktif setelah admin mengunggah SP2D dan dokumen syarat pembayaran pencairan lengkap."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
@@ -160,11 +183,23 @@ fun DisbursementScreen(
 
         // SP2D Status per Termin
         item {
-            Text(
-                text = "Status SP2D Pencairan (${sp2dData.termin.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColoredIconBadge(
+                    icon = Icons.Default.Download,
+                    tint = AccentCyan,
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                    cornerRadius = 9.dp
+                )
+                Text(
+                    text = "Status SP2D Pencairan (${sp2dData.termin.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         if (sp2dData.termin.isEmpty()) {
@@ -198,11 +233,23 @@ fun DisbursementScreen(
         // Rencana Pencairan & Syarat Berkas Keuangan
         item {
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Rencana & Syarat Berkas Pencairan (${pencairan.termin.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColoredIconBadge(
+                    icon = Icons.Default.ReceiptLong,
+                    tint = AccentIndigo,
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                    cornerRadius = 9.dp
+                )
+                Text(
+                    text = "Riwayat & Rencana Pencairan (${pencairan.termin.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         items(pencairan.termin, key = { "plan_${it.id}" }) { termin ->
@@ -291,7 +338,11 @@ fun DisbursementScreen(
                         }
                     } else if (!termin.siap) {
                         Text(
-                            text = "Menunggu admin mengisi nilai dan syarat berkas.",
+                            text = if (sp2dData.cekKeu) {
+                                "Menunggu admin mengisi nilai dan syarat berkas."
+                            } else {
+                                "Menunggu admin memproses nilai dan syarat dokumen pembayaran."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.warning
                         )
@@ -452,7 +503,7 @@ private fun Sp2dCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (item.ada && !item.lengkap && item.alasan.isNotBlank()) {
+            if (!item.lengkap && item.alasan.isNotBlank()) {
                 Surface(
                     color = colors.warningContainer,
                     shape = RoundedCornerShape(8.dp),

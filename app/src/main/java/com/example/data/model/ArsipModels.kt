@@ -124,7 +124,7 @@ data class Sp2dTerminItem(
 )
 
 data class Sp2dStatusResponse(
-    val cekKeu: Boolean = true,
+    val cekKeu: Boolean = false,
     val dok: Sp2dDokInfo = Sp2dDokInfo(),
     val termin: List<Sp2dTerminItem> = emptyList()
 )
@@ -278,6 +278,9 @@ data class ChecklistPrintData(
     val admin: String = "",
     val ppk: String = "",
     val nama: String = "",
+    val paket: String? = null,
+    val nilai: Any? = null,
+    val lengkap: Boolean? = null,
     val noKontrak: String = "",
     val noSpmk: String = "",
     val email: String = "",

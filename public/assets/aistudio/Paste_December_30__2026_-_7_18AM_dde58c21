@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portal Audit · ARSIP-MAPRO</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --card: #1e293b;
+      --line: rgba(148, 163, 184, 0.18);
+      --txt: #f8fafc;
+      --mut: #94a3b8;
+      --acc: #38bdf8;
+      --acc2: #2563eb;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 45%);
+      color: var(--txt);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 18px 20px 40px; }
+
+    /* ===== BANNER SLIDER 8 GAMBAR ===== */
+    .slider-wrap {
+      position: relative;
+      width: 100%;
+      height: 290px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      margin-bottom: 18px;
+    }
+    .slider-wrap.login-hero { height: 220px; border-radius: 16px 16px 0 0; margin-bottom: 0; border: none; border-bottom: 1px solid var(--line); }
+    .slide {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transform: scale(1.04);
+      transition: opacity 0.9s ease, transform 4.5s ease;
+      background-size: cover;
+      background-position: center;
+    }
+    .slide.active { opacity: 1; transform: scale(1); z-index: 1; }
+    .slide-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: linear-gradient(90deg, rgba(11, 17, 32, 0.92) 0%, rgba(11, 17, 32, 0.65) 55%, rgba(11, 17, 32, 0.3) 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 28px 36px;
+    }
+    .slide-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: fit-content;
+      padding: 5px 12px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      background: rgba(56, 189, 248, 0.2);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+      margin-bottom: 10px;
+    }
+    .slide-title { font-size: 28px; font-weight: 800; margin: 0 0 6px; line-height: 1.2; max-width: 680px; }
+    .slide-sub { font-size: 14px; color: #cbd5e1; margin: 0; max-width: 580px; line-height: 1.5; }
+    .slider-dots { position: absolute; bottom: 14px; left: 36px; z-index: 3; display: flex; gap: 7px; }
+    .dot { width: 22px; height: 5px; border-radius: 99px; background: rgba(255,255,255,0.35); cursor: pointer; transition: all 0.3s ease; }
+    .dot.active { background: var(--acc); width: 38px; }
+    .slider-nav { position: absolute; right: 20px; bottom: 12px; z-index: 3; display: flex; gap: 6px; }
+    .slider-btn {
+      width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(15, 23, 42, 0.65); color: #fff; cursor: pointer; display: grid; place-items: center; font-size: 15px; padding: 0;
+    }
+    .slider-btn:hover { background: var(--acc2); border-color: var(--acc); }
+
+    /* ===== TOPBAR & KPI ===== */
+    .top {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      background: rgba(30, 41, 59, 0.72); backdrop-filter: blur(10px);
+      border: 1px solid var(--line); border-radius: 14px; padding: 14px 20px; margin-bottom: 16px;
+    }
+    .card {
+      background: rgba(30, 41, 59, 0.88); border: 1px solid var(--line); border-radius: 14px;
+      padding: 20px; margin-top: 16px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+    .kpi {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));
+      border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; position: relative; overflow: hidden;
+    }
+    .kpi::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--acc)); }
+    .kpi .lbl { font-size: 11.5px; color: var(--mut); text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi .v { font-size: 22px; font-weight: 800; margin-top: 6px; color: #fff; }
+    .kpi .sub { font-size: 11.5px; color: #94a3b8; margin-top: 4px; }
+
+    /* ===== GRID GRAFIK ===== */
+    .chart-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr 1fr;
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .chart-card {
+      background: rgba(30, 41, 59, 0.88);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+    }
+    .chart-card h4 { margin: 0 0 12px; font-size: 13.5px; color: #e2e8f0; display: flex; align-items: center; gap: 6px; }
+    .chart-box { position: relative; height: 220px; width: 100%; }
+
+    input, button { font: inherit; border-radius: 9px; border: 1px solid var(--line); padding: 10px 14px; }
+    input { background: #0f172a; color: #fff; width: 100%; outline: none; }
+    input:focus { border-color: var(--acc); }
+    button {
+      background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff; border: none; cursor: pointer;
+      font-weight: 600; transition: transform 0.15s ease, opacity 0.2s ease;
+    }
+    button:hover { opacity: 0.92; transform: translateY(-1px); }
+    button.sec { background: #334155; border: 1px solid var(--line); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .tabs button.active { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: transparent; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: #cbd5e1; font-weight: 600; background: #0f172a; position: sticky; top: 0; z-index: 1; }
+    tr:hover td { background: rgba(56, 189, 248, 0.05); }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .pill.ok { background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
+    .pill.wait { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .hidden { display: none !important; }
+    a { color: var(--acc); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .login-shell {
+      max-width: 520px; margin: 48px auto; background: rgba(30, 41, 59, 0.92);
+      border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+    }
+    .login-body { padding: 26px 28px 30px; }
+
+    @media (max-width: 1024px) { .chart-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) {
+      .slider-wrap { height: 240px; }
+      .slide-title { font-size: 20px; }
+      .slide-overlay { padding: 20px; }
+      .slider-dots { left: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ==================== HALAMAN LOGIN ==================== -->
+<div id="view-login" class="login-shell">
+  <div class="slider-wrap login-hero" id="slider-login"></div>
+  <div class="login-body">
+    <h2 style="margin:0 0 4px">Portal Audit ARSIP-MAPRO</h2>
+    <p style="margin:0 0 18px;color:var(--mut);font-size:13px">Akses Pemeriksaan Read-Only · Inspektorat &amp; BPK</p>
+    <label style="font-size:12px;color:#cbd5e1">Username Auditor</label>
+    <input id="l-user" placeholder="inspektorat" style="margin:5px 0 12px">
+    <label style="font-size:12px;color:#cbd5e1">Kata Sandi</label>
+    <input id="l-pw" type="password" placeholder="••••••••" style="margin:5px 0 16px" onkeydown="if(event.key==='Enter')doLogin()">
+    <button style="width:100%;padding:11px" onclick="doLogin()">🔐 Masuk sebagai Auditor</button>
+    <div id="l-err" style="color:#f87171;font-size:13px;margin-top:10px;text-align:center"></div>
+  </div>
+</div>
+
+<!-- ==================== HALAMAN UTAMA AUDIT ==================== -->
+<div id="view-app" class="wrap hidden">
+  <div class="slider-wrap" id="slider-main"></div>
+
+  <div class="top">
+    <div>
+      <strong style="font-size:15px">ARSIP-MAPRO · Portal Pemeriksaan Inspektorat &amp; BPK</strong>
+      <div id="aud-info" style="font-size:12.5px;color:var(--mut);margin-top:2px"></div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="sec" onclick="loadData()">↻ Muat Ulang</button>
+      <button class="sec" onclick="doLogout()">Keluar</button>
+    </div>
+  </div>
+
+  <!-- KPI Ringkasan -->
+  <div class="grid" id="kpi-box"></div>
+
+  <!-- Grafik Analisis Data -->
+  <div class="chart-grid">
+    <div class="chart-card">
+      <h4>📊 Distribusi Kelengkapan Dokumen</h4>
+      <div class="chart-box"><canvas id="ch-dok"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h4>💰 Nilai Kontrak vs Realisasi Dibayar (Top 8)</h4>
+      <div class="chart-box"><canvas id="ch-keu"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h4>🏗️ Komposisi Jenis Pekerjaan</h4>
+      <div class="chart-box"><canvas id="ch-jenis"></canvas></div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button id="t-paket" class="active" onclick="showTab('paket')">📁 Daftar Paket &amp; Arsip Dokumen</button>
+    <button id="t-ba" class="sec" onclick="showTab('ba')">🧾 Berita Acara Unggah Ulang (Jejak Audit)</button>
+  </div>
+
+  <div id="sec-paket" class="card">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center">
+      <strong>Arsip Dokumen &amp; Realisasi Kontrak</strong>
+      <input id="q" placeholder="Cari nama CV, paket, atau nomor kontrak..." style="max-width:340px" oninput="renderPaket()">
+    </div>
+    <div style="overflow:auto;max-height:66vh">
+      <table>
+        <thead>
+          <tr>
+            <th>Penyedia &amp; Paket</th>
+            <th>Kontrak / SPMK</th>
+            <th>Nilai &amp; Realisasi</th>
+            <th>Kelengkapan Dokumen</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="tb-paket"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="sec-ba" class="card hidden">
+    <strong>Riwayat Berita Acara Unggah Ulang Dokumen Terverifikasi</strong>
+    <div style="overflow:auto;max-height:66vh">
+      <table>
+        <thead>
+          <tr>
+            <th>No. BA / Waktu</th>
+            <th>Penyedia &amp; Kontrak</th>
+            <th>Dokumen &amp; Alasan</th>
+            <th>Berkas Lama vs Baru (SHA-256)</th>
+            <th>PDF</th>
+          </tr>
+        </thead>
+        <tbody id="tb-ba"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="sec-detail" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <h3 id="dt-title" style="margin:0">Detail Dokumen</h3>
+      <button class="sec" onclick="closeDetail()">✕ Tutup</button>
+    </div>
+    <div id="dt-meta" style="font-size:13px;color:var(--mut);margin:6px 0 12px"></div>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr><th>Tahap</th><th>Nama Syarat</th><th>Berkas</th><th>Status</th><th>Catatan</th></tr></thead>
+        <tbody id="tb-detail"></tbody>
+      </table>
+    </div>
+    <h4 style="margin:20px 0 6px">Riwayat Pencairan / Termin</h4>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr><th>Termin</th><th>Uraian</th><th>Nilai</th><th>Status</th><th>No. SP2D / Tgl Bayar</th></tr></thead>
+        <tbody id="tb-termin"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const SLIDES = [
+  { img: 'https://images.unsplash.com/photo-1541888946425-d81bb19240f5?auto=format&fit=crop&w=1400&q=80', badge: '🛡️ Portal Audit · Read-Only', title: 'Transparansi & Akuntabilitas Arsip Proyek', sub: 'Akses langsung dokumen kontrak, SPMK, laporan pelaksanaan, hingga BAST untuk pemeriksaan Inspektorat & BPK.' },
+  { img: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1400&q=80', badge: '📊 Verifikasi Dokumen', title: 'Audit Berbasis Bukti Digital Terstruktur', sub: 'Setiap berkas tersimpan rapi per penyedia dan nomor kontrak dengan status verifikasi yang jelas.' },
+  { img: 'https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=1400&q=80', badge: '🏗️ Jasa Konstruksi', title: 'Dokumentasi Terpadu Perencanaan & Pelaksanaan', sub: 'Memudahkan penelusuran kesesuaian progres fisik, dokumen administrasi, dan realisasi keuangan.' },
+  { img: 'https://images.unsplash.com/photo-1568992687947-868a62a9f521?auto=format&fit=crop&w=1400&q=80', badge: '🧾 Jejak Audit (Audit Trail)', title: 'Berita Acara Unggah Ulang Otomatis', sub: 'Dokumen yang pernah diganti setelah terverifikasi tercatat lengkap dengan hash SHA-256 dan berkas arsip lama.' },
+  { img: 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1400&q=80', badge: '🏛️ Pengawasan Daerah', title: 'Mendukung Pemeriksaan Inspektorat & BPK', sub: 'Akses khusus hanya-baca tanpa risiko perubahan atau penghapusan data arsip utama.' },
+  { img: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=1400&q=80', badge: '💰 Realisasi Termin', title: 'Sinkronisasi Nilai Kontrak & Pencairan', sub: 'Pantau nilai kontrak, total termin yang sudah dibayar, nomor SP2D, dan sisa pagu secara real-time.' },
+  { img: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=1400&q=80', badge: '⚖️ Kepatuhan Regulasi', title: 'Standar Arsip Pengadaan Barang & Jasa', sub: 'Menunjang tata kelola pemerintahan yang bersih, tertib administrasi, dan akuntabel.' },
+  { img: 'https://images.unsplash.com/photo-1521791136064-7986c2920216?auto=format&fit=crop&w=1400&q=80', badge: '✅ Siap Diperiksa', title: 'Pencarian Cepat & Ringkas', sub: 'Temukan arsip penyedia, paket pekerjaan, dan riwayat dokumen dalam hitungan detik.' }
+];
+
+function initSlider(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let idx = 0, timer = null;
+  el.innerHTML = SLIDES.map((s, i) => `<div class="slide ${i===0?'active':''}" style="background-image:url('${s.img}')"></div>`).join('') + `
+    <div class="slide-overlay">
+      <div class="slide-badge" id="${id}-badge">${SLIDES[0].badge}</div>
+      <h1 class="slide-title" id="${id}-title">${SLIDES[0].title}</h1>
+      <p class="slide-sub" id="${id}-sub">${SLIDES[0].sub}</p>
+    </div>
+    <div class="slider-dots">${SLIDES.map((_, i) => `<div class="dot ${i===0?'active':''}" data-i="${i}"></div>`).join('')}</div>
+    <div class="slider-nav"><button class="slider-btn" data-dir="-1">‹</button><button class="slider-btn" data-dir="1">›</button></div>`;
+  const slideEls = el.querySelectorAll('.slide'), dotEls = el.querySelectorAll('.dot');
+  const go = n => {
+    idx = (n + SLIDES.length) % SLIDES.length;
+    slideEls.forEach((s, i) => s.classList.toggle('active', i === idx));
+    dotEls.forEach((d, i) => d.classList.toggle('active', i === idx));
+    document.getElementById(id+'-badge').textContent = SLIDES[idx].badge;
+    document.getElementById(id+'-title').textContent = SLIDES[idx].title;
+    document.getElementById(id+'-sub').textContent = SLIDES[idx].sub;
+  };
+  dotEls.forEach(d => d.addEventListener('click', () => { go(Number(d.dataset.i)); restart(); }));
+  el.querySelectorAll('.slider-btn').forEach(b => b.addEventListener('click', () => { go(idx + Number(b.dataset.dir)); restart(); }));
+  const restart = () => { clearInterval(timer); timer = setInterval(() => go(idx + 1), 5000); };
+  restart();
+}
+initSlider('slider-login');
+initSlider('slider-main');
+
+let TOKEN = localStorage.getItem('au_tok') || '';
+let DATA = null;
+let charts = {};
+
+const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+const rpShort = n => n >= 1e9 ? (n/1e9).toFixed(1)+'M' : (n >= 1e6 ? (n/1e6).toFixed(0)+'jt' : n);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+function doLogin() {
+  const u = document.getElementById('l-user').value.trim();
+  const p = document.getElementById('l-pw').value;
+  document.getElementById('l-err').textContent = 'Memverifikasi akun auditor...';
+  google.script.run.withSuccessHandler(res => {
+    TOKEN = res.token; localStorage.setItem('au_tok', TOKEN);
+    document.getElementById('l-err').textContent = ''; initApp();
+  }).withFailureHandler(err => {
+    document.getElementById('l-err').textContent = err.message || err;
+  }).loginAuditor(u, p);
+}
+
+function doLogout() {
+  google.script.run.logout(TOKEN); TOKEN = ''; localStorage.removeItem('au_tok');
+  document.getElementById('view-app').classList.add('hidden');
+  document.getElementById('view-login').classList.remove('hidden');
+}
+
+function initApp() {
+  document.getElementById('view-login').classList.add('hidden');
+  document.getElementById('view-app').classList.remove('hidden');
+  loadData();
+}
+
+function loadData() {
+  google.script.run.withSuccessHandler(res => {
+    DATA = res;
+    document.getElementById('aud-info').textContent = `${res.auditor} (${res.instansi}) · Diperbarui ${res.waktu}`;
+    renderKpi();
+    renderCharts();
+    renderPaket();
+    renderBA();
+  }).withFailureHandler(err => {
+    alert(err.message || err);
+    if (String(err.message).includes('Sesi')) doLogout();
+  }).getAuditOverview(TOKEN);
+}
+
+function renderKpi() {
+  const L = DATA.list;
+  const totalNilai = L.reduce((a, x) => a + x.nilaiKontrak, 0);
+  const totalBayar = L.reduce((a, x) => a + x.dibayar, 0);
+  const persenSerap = totalNilai ? Math.round((totalBayar / totalNilai) * 100) : 0;
+  const rataDok = L.length ? Math.round(L.reduce((a, x) => a + x.persenDok, 0) / L.length) : 0;
+  const lengkap100 = L.filter(x => x.persenDok === 100).length;
+
+  document.getElementById('kpi-box').innerHTML = `
+    <div class="kpi" style="--c:#38bdf8">
+      <div class="lbl">Total Paket Diarsipkan</div>
+      <div class="v">${L.length}</div>
+      <div class="sub">${lengkap100} paket 100% lengkap</div>
+    </div>
+    <div class="kpi" style="--c:#6366f1">
+      <div class="lbl">Total Nilai Kontrak</div>
+      <div class="v" style="font-size:18px">${rp(totalNilai)}</div>
+      <div class="sub">Akumulasi pagu seluruh paket</div>
+    </div>
+    <div class="kpi" style="--c:#22c55e">
+      <div class="lbl">Realisasi Dibayar</div>
+      <div class="v" style="font-size:18px;color:#4ade80">${rp(totalBayar)}</div>
+      <div class="sub">Serapan anggaran: <b>${persenSerap}%</b></div>
+    </div>
+    <div class="kpi" style="--c:#0ea5e9">
+      <div class="lbl">Rata-rata Kelengkapan</div>
+      <div class="v">${rataDok}%</div>
+      <div class="sub">Dokumen wajib terverifikasi</div>
+    </div>
+    <div class="kpi" style="--c:#f59e0b">
+      <div class="lbl">BA Unggah Ulang</div>
+      <div class="v" style="color:#fbbf24">${DATA.ba.length}</div>
+      <div class="sub">Jejak audit dokumen diganti</div>
+    </div>
+  `;
+}
+
+function renderCharts() {
+  Object.values(charts).forEach(c => c.destroy());
+  const L = DATA.list;
+  const txtColor = '#cbd5e1';
+  const gridColor = 'rgba(148,163,184,0.12)';
+
+  // 1. Donut: Distribusi Kelengkapan Dokumen
+  const b = [0, 0, 0, 0];
+  L.forEach(x => {
+    if (x.persenDok <= 25) b[0]++;
+    else if (x.persenDok <= 50) b[1]++;
+    else if (x.persenDok <= 75) b[2]++;
+    else b[3]++;
+  });
+  charts.dok = new Chart(document.getElementById('ch-dok'), {
+    type: 'doughnut',
+    data: {
+      labels: ['0-25% (Kritis)', '26-50% (Kurang)', '51-75% (Cukup)', '76-100% (Lengkap)'],
+      datasets: [{ data: b, backgroundColor: ['#ef4444', '#f59e0b', '#38bdf8', '#22c55e'], borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { color: txtColor, boxWidth: 12, font: { size: 11 } } } },
+      cutout: '62%'
+    }
+  });
+
+  // 2. Bar: Nilai Kontrak vs Dibayar (Top 8 Paket)
+  const top8 = [...L].sort((a, b) => b.nilaiKontrak - a.nilaiKontrak).slice(0, 8);
+  charts.keu = new Chart(document.getElementById('ch-keu'), {
+    type: 'bar',
+    data: {
+      labels: top8.map(x => x.nama.length > 14 ? x.nama.slice(0, 14) + '…' : x.nama),
+      datasets: [
+        { label: 'Nilai Kontrak', data: top8.map(x => x.nilaiKontrak), backgroundColor: '#6366f1', borderRadius: 5 },
+        { label: 'Dibayar', data: top8.map(x => x.dibayar), backgroundColor: '#22c55e', borderRadius: 5 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { color: txtColor, boxWidth: 12, font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: txtColor, font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { color: txtColor, font: { size: 10 }, callback: v => rpShort(v) }, grid: { color: gridColor } }
+      }
+    }
+  });
+
+  // 3. Polar/Doughnut: Komposisi Jenis Pekerjaan
+  const jMap = {};
+  L.forEach(x => { const k = x.jenis || 'Belum Diatur'; jMap[k] = (jMap[k] || 0) + 1; });
+  const jKeys = Object.keys(jMap);
+  charts.jenis = new Chart(document.getElementById('ch-jenis'), {
+    type: 'doughnut',
+    data: {
+      labels: jKeys,
+      datasets: [{ data: jKeys.map(k => jMap[k]), backgroundColor: ['#38bdf8', '#a855f7', '#f59e0b', '#64748b'], borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { color: txtColor, boxWidth: 12, font: { size: 11 } } } },
+      cutout: '58%'
+    }
+  });
+}
+
+function renderPaket() {
+  const q = document.getElementById('q').value.toLowerCase();
+  const rows = DATA.list.filter(x => (x.nama + ' ' + x.paket + ' ' + x.noKontrak).toLowerCase().includes(q));
+  document.getElementById('tb-paket').innerHTML = rows.map(x => `
+    <tr>
+      <td><b>${esc(x.nama)}</b><br><span style="color:var(--mut)">${esc(x.paket)}</span></td>
+      <td>${esc(x.noKontrak)}<br><span style="color:var(--mut)">SPMK: ${esc(x.noSpmk)} (${esc(x.mulai)} s.d. ${esc(x.akhir)})</span></td>
+      <td>${rp(x.nilaiKontrak)}<br><span style="color:#4ade80">Bayar: ${rp(x.dibayar)}</span></td>
+      <td><span class="pill ${x.persenDok===100?'ok':'wait'}">${x.persenDok}% (${x.ok}/${x.totalWajib})</span></td>
+      <td><button onclick="openDetail('${esc(x.email)}')">Lihat Arsip</button></td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--mut)">Tidak ada data yang cocok.</td></tr>';
+}
+
+function openDetail(email) {
+  const x = DATA.list.find(r => r.email === email);
+  if (!x) return;
+  document.getElementById('dt-title').textContent = x.nama;
+  document.getElementById('dt-meta').textContent = `Paket: ${x.paket} | Kontrak: ${x.noKontrak} | Jenis: ${x.jenis} (${x.bentuk})`;
+  document.getElementById('tb-detail').innerHTML = x.docs.map(d => `
+    <tr>
+      <td>${esc(d.tahap)}</td>
+      <td>${esc(d.syaratNama)}</td>
+      <td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.fileName)}</a></td>
+      <td><span class="pill ${d.status==='Terverifikasi'?'ok':'wait'}">${esc(d.status)}</span></td>
+      <td>${esc(d.catatan || '-')}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="color:var(--mut)">Belum ada dokumen diunggah.</td></tr>';
+
+  document.getElementById('tb-termin').innerHTML = x.termin.map(tm => `
+    <tr>
+      <td>${esc(tm.termin)}</td>
+      <td>${esc(tm.uraian)}</td>
+      <td>${rp(tm.nilai)}</td>
+      <td>${esc(tm.status)}</td>
+      <td>${esc(tm.noSp2d || '-')} ${tm.tglBayar ? '('+esc(tm.tglBayar)+')' : ''}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="color:var(--mut)">Belum ada data termin.</td></tr>';
+
+  document.getElementById('sec-detail').classList.remove('hidden');
+  document.getElementById('sec-detail').scrollIntoView({ behavior: 'smooth' });
+}
+function closeDetail() { document.getElementById('sec-detail').classList.add('hidden'); }
+
+function renderBA() {
+  document.getElementById('tb-ba').innerHTML = DATA.ba.map(b => `
+    <tr>
+      <td><b>${esc(b.no)}</b><br><span style="color:var(--mut)">${esc(b.waktu)}</span></td>
+      <td>${esc(b.nama)}<br><span style="color:var(--mut)">${esc(b.noKontrak)}</span></td>
+      <td><b>${esc(b.dokumen)}</b><br>${esc(b.alasan)}</td>
+      <td style="font-size:11px">Lama: ${esc(b.lamaNama)}<br><code>${esc(b.lamaHash||'').slice(0,16)}...</code><br>Baru: ${esc(b.baruNama)}<br><code>${esc(b.baruHash||'').slice(0,16)}...</code></td>
+      <td>${b.url ? `<a href="${esc(b.url)}" target="_blank">Buka PDF</a>` : '-'}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--mut)">Belum ada berita acara unggah ulang.</td></tr>';
+}
+
+function showTab(w) {
+  document.getElementById('sec-paket').classList.toggle('hidden', w !== 'paket');
+  document.getElementById('sec-ba').classList.toggle('hidden', w !== 'ba');
+  document.getElementById('t-paket').className = w === 'paket' ? 'active' : 'sec';
+  document.getElementById('t-ba').className = w === 'ba' ? 'active' : 'sec';
+}
+
+if (TOKEN) initApp();
+</script>
+</body>
+</html>
